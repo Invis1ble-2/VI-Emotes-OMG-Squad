@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.pyo
+*.bak
+*.mp4
+*.mov
+*.mkv
+*.zip
+*.npz
+*.pt
+*.ckpt
+*.log
+.DS_Store
+Thumbs.db
