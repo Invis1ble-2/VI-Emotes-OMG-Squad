@@ -205,6 +205,59 @@ def blend_pose_local(W_a, W_b, u):
             W_out[bi] = W_out[pi] @ slerp_mat(L_a, L_b, u)
     return W_out
 
+def clamp_wrist_anatomical(R_w, twist_scale=0.58, max_twist_deg=28.0, swing_scale=0.72, max_swing_deg=34.0):
+    """Exact Swing-Twist decomposition around +X (forearm/hand axis) to eliminate candy-wrapper
+    wrist twisting and over-bent far-field wrist noise while keeping natural expressive dance motion.
+    """
+    q = mat_to_quat(R_w)
+    if q[3] < 0.0:
+        q = -q
+    # Twist around +X: q_tw = norm([qx, 0, 0, qw])
+    tn = math.hypot(float(q[0]), float(q[3]))
+    if tn > 1e-8:
+        tw = 2.0 * math.atan2(float(q[0]), float(q[3]))
+        q_tw_inv = np.array([-q[0] / tn, 0.0, 0.0, q[3] / tn], dtype=np.float64)
+    else:
+        tw = 0.0
+        q_tw_inv = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+
+    # Swing = q * conj(q_tw)
+    ax, ay, az, aw = q
+    bx, by, bz, bw = q_tw_inv
+    q_sw = np.array([
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    ], dtype=np.float64)
+    if q_sw[3] < 0.0:
+        q_sw = -q_sw
+
+    def soft_cap(ang, scale, max_d):
+        a = ang * scale
+        mr = math.radians(max_d)
+        k = mr * 0.72
+        if abs(a) > k:
+            sgn = 1.0 if a >= 0.0 else -1.0
+            a = sgn * (k + (mr - k) * math.tanh((abs(a) - k) / max(mr - k, 1e-4)))
+        return a
+
+    tw_c = soft_cap(tw, twist_scale, max_twist_deg)
+    sv = q_sw[:3]
+    sn = float(np.linalg.norm(sv))
+    if sn > 1e-8:
+        sw = 2.0 * math.atan2(sn, float(q_sw[3]))
+        sw_c = soft_cap(sw, swing_scale, max_swing_deg)
+        sh = math.sin(0.5 * sw_c) / sn
+        q_sw_c = np.array([sv[0] * sh, sv[1] * sh, sv[2] * sh, math.cos(0.5 * sw_c)], dtype=np.float64)
+    else:
+        q_sw_c = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+
+    q_tw_c = np.array([math.sin(0.5 * tw_c), 0.0, 0.0, math.cos(0.5 * tw_c)], dtype=np.float64)
+    # Recombine: R_clean = R_swing_clean @ R_twist_clean
+    return quat_to_mat(q_sw_c) @ quat_to_mat(q_tw_c)
+
+
 def project_elbows(W_all, t_start, t_end, preserve_fingers=False):
     for side, s in enumerate(["L", "R"]):
         ua_i = BONE_INDEX[f"SKEL_{s}_UpperArm"]
@@ -213,6 +266,7 @@ def project_elbows(W_all, t_start, t_end, preserve_fingers=False):
         f_indices = [i for i, (nm, _, _) in enumerate(BONES) if nm.startswith(f"SKEL_{s}_Finger")] if preserve_fingers else []
         R_fa_tw = rot_x(math.radians(7.8 if side == 0 else -7.8))
         prev_uz = None
+        R_w_list = []
         for t in range(t_start, t_end):
             W_ua, W_fa, W_ha = W_all[t, ua_i], W_all[t, fa_i], W_all[t, ha_i]
             f_rel = [W_ha.T @ W_all[t, fi] for fi in f_indices] if f_indices else None
@@ -232,13 +286,32 @@ def project_elbows(W_all, t_start, t_end, preserve_fingers=False):
             W_ua_c = np.column_stack([u_x, np.cross(u_z, u_x), u_z])
             bend_c = max(math.radians(4.0), min(math.radians(145.0), bend))
             W_fa_c = W_ua_c @ rot_z(bend_c) @ R_fa_tw
-            W_ha_c = W_fa_c @ damp_and_clamp_rot(W_fa_c.T @ W_ha, scale=1.0, max_deg=95.0)
+            R_w_c = clamp_wrist_anatomical(W_fa_c.T @ W_ha)
+            W_ha_c = W_fa_c @ R_w_c
             W_all[t, ua_i] = W_ua_c
             W_all[t, fa_i] = W_fa_c
             W_all[t, ha_i] = W_ha_c
-            if f_rel is not None:
-                for fi, lr in zip(f_indices, f_rel):
-                    W_all[t, fi] = W_ha_c @ lr
+            R_w_list.append((t, W_fa_c, R_w_c, f_rel))
+
+        # Light 3-tap temporal SLERP on local wrist rotation to damp far-field wrist jitter
+        n_w = len(R_w_list)
+        if n_w >= 3:
+            smoothed_Rw = [R_w_list[0][2]]
+            for idx_w in range(1, n_w - 1):
+                r_avg = slerp_mat(R_w_list[idx_w - 1][2], R_w_list[idx_w + 1][2], 0.5)
+                smoothed_Rw.append(slerp_mat(R_w_list[idx_w][2], r_avg, 0.35))
+            smoothed_Rw.append(R_w_list[-1][2])
+            for (t, W_fa_c, _, f_rel), R_w_s in zip(R_w_list, smoothed_Rw):
+                W_ha_s = W_fa_c @ R_w_s
+                W_all[t, ha_i] = W_ha_s
+                if f_rel is not None:
+                    for fi, lr in zip(f_indices, f_rel):
+                        W_all[t, fi] = W_ha_s @ lr
+        else:
+            for t, W_fa_c, R_w_c, f_rel in R_w_list:
+                if f_rel is not None:
+                    for fi, lr in zip(f_indices, f_rel):
+                        W_all[t, fi] = W_all[t, ha_i] @ lr
 
 def convert(npz_path, out_id="omg_haerin_30s", loop_seconds=30.23622, out_dir="."):
     data = np.load(npz_path, allow_pickle=True)

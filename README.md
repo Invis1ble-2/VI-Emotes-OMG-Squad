@@ -1,16 +1,22 @@
-# VI-Emotes: NewJeans "OMG" 5P Squad Emote (GTA VI)
+# VI-Emotes: NewJeans 5P Squad Dance Pack (GTA VI)
 
 <p align="center">
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-A 5-person synchronized **NewJeans — "OMG"** group dance mod for **[VI-Emotes v2.0.1](https://github.com/skicarver522/VI-Emotes)** on **GTA VI (1.0.2.1 / VISE 0.9+)**.
+5-person synchronized **NewJeans** group dance pack for **[VI-Emotes v2.0.1](https://github.com/skicarver522/VI-Emotes)** on **GTA VI (1.0.2.1 / VISE 0.9+)**.
 
-- **Full 5-member choreography** with real stage formation swaps (Player + Jason + 3 nearby NPCs).
-- **Lossless intro & seamless chorus loop** (`3.78s` intro + `30.24s` chorus).
+### Included Dances (Page 1, Slots 1–3)
+
+| Emote | Section | Duration |
+| :--- | :--- | :--- |
+| **NewJeans - OMG Squad (5P)** | Intro + Chorus 1 | `3.78s` intro + `30.24s` loop |
+| **NewJeans - Ditto Squad (5P)** | Pre-Chorus ("Ra-ta-ta-ta") + Chorus 1 | `30.45s` intro + `28.66s` loop |
+| **NewJeans - ETA Squad (5P)** | Pre-Chorus + Chorus 2 | `3.56s` intro + `28.44s` loop |
+
+- **Full 5-member choreography** with real stage formation swaps (Player + Jason + 3 nearby NPCs within 15 m).
+- **Lossless audio** with seamless beat-matched chorus loops.
 - **Built-in Stage Fix-Cam & Freecam** so you can watch or film freely without cancelling the dance.
-
-![Stage Choreography Preview](assets/omg_c1_stage_map.jpg)
 
 ---
 
@@ -37,7 +43,7 @@ python install.py "D:\path\to\your\VISE_root"
 ## In-Game Controls
 
 1. Open the Emote Wheel (**`B`** on keyboard / **`D-Pad Left + R3`** on controller) with NPCs (and Jason) within 15 m.
-2. Pick **`NewJeans - OMG Squad (5P)`** (Page 1, Slot 1).
+2. Pick **`OMG Squad (5P)`**, **`Ditto Squad (5P)`**, or **`ETA Squad (5P)`** on Page 1.
 3. **Stage Fix-Cam / Freecam** (toggle anytime while dancing):
 
 | Action | Keyboard | Controller |

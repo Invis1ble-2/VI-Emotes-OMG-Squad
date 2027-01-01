@@ -1,16 +1,22 @@
-# VI-Emotes：NewJeans《OMG》5 人完整团舞 Mod（GTA VI）
+# VI-Emotes：NewJeans 5 人团舞合集 Mod（GTA VI）
 
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
 </p>
 
-适用于 **GTA VI（`1.0.2.1` / `VISE 0.9+` / [VI-Emotes v2.0.1](https://github.com/skicarver522/VI-Emotes)）** 的 **NewJeans《OMG》5 人完整团舞 Mod**。
+适用于 **GTA VI（`1.0.2.1` / `VISE 0.9+` / [VI-Emotes v2.0.1](https://github.com/skicarver522/VI-Emotes)）** 的 **NewJeans 5 人完整团舞合集 Mod**。
+
+### 已收录曲目（轮盘第 1 页前 3 格）
+
+| 曲目 | 段落 | 时长 |
+| :--- | :--- | :--- |
+| **NewJeans - OMG Squad (5P)** | 前奏 + 第一段副歌 | `3.78s` 前奏 + `30.24s` 循环 |
+| **NewJeans - Ditto Squad (5P)** | 56 秒摇手「拉塔塔塔」+ 第一段副歌 | `30.45s` 前奏 + `28.66s` 循环 |
+| **NewJeans - ETA Squad (5P)** | 第二段副歌高潮 | `3.56s` 前奏 + `28.44s` 循环 |
 
 - **5 人完整编舞与真实走位**：主控（Lucia）+ 优先拉 Jason + 自动招募附近 15 米内 3 个路人 NPC，各自独立动作与换位。
-- **无损前奏 + 副歌无缝循环**：含 `3.78s` 过渡前奏 + `30.24s` 完整副歌循环。
+- **无损音源 + 卡拍无缝循环**。
 - **内置舞台正面机位 & 自由镜头（Freecam）**：跳舞期间随时切视角、自由运镜，不打断动作。
-
-![5 人舞台走位预览](assets/omg_c1_stage_map.jpg)
 
 ---
 
@@ -37,7 +43,7 @@ python install.py "D:\你的VISE根目录"
 ## 游戏内操作
 
 1. 在较开阔、15 米内有路人（想让 Jason 一起跳可带在附近）的地方打开动作轮盘（键盘 **`B`** / 手柄 **`左方向键 + R3`**）。
-2. 选择第 1 页第 1 个 **`NewJeans - OMG Squad (5P)`**。
+2. 在第 1 页选择 **`OMG Squad (5P)`**、**`Ditto Squad (5P)`** 或 **`ETA Squad (5P)`**。
 3. **内置舞台正面机位 / 自由镜头（Freecam）**：
 
 | 功能 | 键盘 | 手柄 |

@@ -135,10 +135,13 @@ def solve_shared_stage_xy(tracks, motions, min_sep_m=0.64, stage_scale=1.0):
         stand_z = np.percentile(t_vi[:, 2], 45)
         flow_z_bounce[k] = np.maximum(0.0, t_vi[:, 2] - stand_z)
 
-    # Smooth 2D foot_u and foot_v, rejecting occlusion fragment spikes in raw foot_uv via cleaned boxes
+    # Smooth 2D foot_u and foot_v, rejecting occlusion/missing-legs spikes via cleaned boxes + floor bounds
     foot_u = np.zeros((K, T), dtype=np.float64)
     foot_v = np.zeros((K, T), dtype=np.float64)
     box_h  = np.zeros((K, T), dtype=np.float64)
+    # Global studio back-wall floor bound (5th-percentile bottom across dancers minus generous 55px margin)
+    global_v_back = min(float(np.percentile(boxes[k, :, 3], 5)) for k in range(K)) - 55.0
+    t_idx_all = np.arange(T, dtype=np.float64)
     for k in range(K):
         bx_cx = 0.5 * (boxes[k, :, 0] + boxes[k, :, 2])
         bx_y2 = boxes[k, :, 3]
@@ -146,6 +149,14 @@ def solve_shared_stage_xy(tracks, motions, min_sep_m=0.64, stage_scale=1.0):
         fv_ok = np.isfinite(foot_uv[k, :, 1]) & (np.abs(foot_uv[k, :, 1] - bx_y2) <= 35.0)
         u_raw = np.where(fu_ok, foot_uv[k, :, 0], bx_cx)
         v_raw = np.where(fv_ok, foot_uv[k, :, 1], bx_y2)
+        # Reject impossible above-floor foot_v spikes (e.g. missing trousers + raised arms) by linear interpolation
+        med_v = float(np.median(v_raw))
+        v_floor_lo = max(global_v_back, med_v - 135.0)
+        v_good = np.isfinite(v_raw) & (v_raw >= v_floor_lo)
+        if not v_good.all() and v_good.sum() >= 10:
+            n_fix = int((~v_good).sum())
+            print(f"  [Floor-Guard] M{k}: interpolated {n_fix} above-floor foot_v spike frames (v < {v_floor_lo:.0f}px)")
+            v_raw = np.interp(t_idx_all, t_idx_all[v_good], v_raw[v_good])
         foot_u[k] = fv.gauss_smooth_1d(u_raw, sigma=4.5)
         foot_v[k] = fv.gauss_smooth_1d(v_raw, sigma=5.5)
         box_h[k]  = fv.gauss_smooth_1d(boxes[k, :, 3] - boxes[k, :, 1], sigma=6.0)
@@ -214,6 +225,32 @@ def solve_shared_stage_xy(tracks, motions, min_sep_m=0.64, stage_scale=1.0):
         stage_xy[k, :, 0] = fv.gauss_smooth_1d(stage_xy[k, :, 0], sigma=5.0)
         stage_xy[k, :, 1] = fv.gauss_smooth_1d(stage_xy[k, :, 1], sigma=5.0)
 
+    # Complementary filter with FlowHMR metric physics (RGBMocap anti-foot-sliding):
+    # Matches the exact sigma=12 macro/micro split used inside convert_member_to_vian_v4 so
+    # (stage_macro + vian_micro) == exact anti-slip 3D FlowHMR locomotion, anchored gently
+    # at low frequency (sigma=45f ~ 1.5s) to the 2D multi-dancer stage formation!
+    all_fwds = []
+    for m in motions:
+        R0 = np.einsum("ab,tbc,dc->tad", M_y2vi, fv.rotvec_to_mat(m["poses"][:T, 0]), M_y2vi)
+        all_fwds.append((R0 @ np.array([0.0, 1.0, 0.0])).mean(axis=0))
+    g_fwd = np.mean(all_fwds, axis=0)
+    shared_yaw = math.atan2(g_fwd[0], g_fwd[1])
+    cz, sz = math.cos(shared_yaw), math.sin(shared_yaw)
+    Rz_align = np.array([[cz, -sz], [sz, cz]], dtype=np.float64)
+
+    for k in range(K):
+        fl_al = (Rz_align @ flow_xy[k].T).T * float(stage_scale)
+        fl_macro = np.column_stack([
+            fv.gauss_smooth_1d(fl_al[:, 0], sigma=12.0),
+            fv.gauss_smooth_1d(fl_al[:, 1], sigma=12.0),
+        ])
+        diff = stage_xy[k] - fl_macro
+        drift = np.column_stack([
+            fv.gauss_smooth_1d(diff[:, 0], sigma=45.0),
+            fv.gauss_smooth_1d(diff[:, 1], sigma=45.0),
+        ])
+        stage_xy[k] = fl_macro + drift
+
     # Collision guard: gently separate any pair closer than min_sep_m (prevents bulky GTA NPCs clipping)
     min_before = 999.0
     for t in range(T):
@@ -231,14 +268,14 @@ def solve_shared_stage_xy(tracks, motions, min_sep_m=0.64, stage_scale=1.0):
                         diff = stage_xy[i, t] - stage_xy[j, t]
                         d = float(np.linalg.norm(diff))
                         if d < min_sep_m:
-                            dir_v = diff / max(d, 1e-4) if d > 1e-4 else np.array([1.0, 0.0])
+                            dir_v = diff / max(d, 1e-4) if d > 0.08 else np.array([0.0, 1.0 if i < j else -1.0])
                             push = 0.5 * (min_sep_m - d)
                             stage_xy[i, t] += dir_v * push
                             stage_xy[j, t] -= dir_v * push
-        # Light re-smooth after repulsion to eliminate any corner kinks
+        # Smooth after repulsion to eliminate any crossing velocity kinks
         for k in range(K):
-            stage_xy[k, :, 0] = fv.gauss_smooth_1d(stage_xy[k, :, 0], sigma=2.5)
-            stage_xy[k, :, 1] = fv.gauss_smooth_1d(stage_xy[k, :, 1], sigma=2.5)
+            stage_xy[k, :, 0] = fv.gauss_smooth_1d(stage_xy[k, :, 0], sigma=5.0)
+            stage_xy[k, :, 1] = fv.gauss_smooth_1d(stage_xy[k, :, 1], sigma=5.0)
 
     min_after = 999.0
     for t in range(T):
@@ -391,6 +428,34 @@ def convert_member_to_vian_v4(motion, out_path, intro_frames, total_seconds, loo
     R_yaw_fix = np.array([[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
     R_delta = np.einsum("ab,tjbc->tjac", R_yaw_fix, R_delta)
 
+    # Gentle geodesic root glitch filter: damp only isolated tracking-occlusion root-spin snaps (>26 deg/frame)
+    for _pass in range(2):
+        dR0 = np.einsum("tba,tbc->tac", R_delta[:-1, 0], R_delta[1:, 0])
+        tr0 = np.clip((np.einsum("tii->t", dR0) - 1.0) * 0.5, -1.0, 1.0)
+        ang0 = np.degrees(np.arccos(tr0))
+        bad_f = np.where(ang0 > 26.0)[0] + 1
+        if len(bad_f) == 0:
+            break
+        # Group nearby glitch frames (within 6 frames) and smoothly bridge across them with SLERP
+        wins = []
+        s0 = p0 = int(bad_f[0])
+        for bf in bad_f[1:]:
+            bf = int(bf)
+            if bf <= p0 + 6:
+                p0 = bf
+            else:
+                wins.append((s0, p0))
+                s0 = p0 = bf
+        wins.append((s0, p0))
+        for a, b in wins:
+            t_lo = max(0, a - 2)
+            t_hi = min(T - 1, b + 2)
+            if t_hi > t_lo + 1:
+                for t in range(t_lo + 1, t_hi):
+                    u = float(t - t_lo) / float(t_hi - t_lo)
+                    for j_i in range(R_delta.shape[1]):
+                        R_delta[t, j_i] = fv.slerp_mat(R_delta[t_lo, j_i], R_delta[t_hi, j_i], u)
+
     # Micro pelvis offset ONLY for XY (macro stage translation is driven by vi_emotes_stage.luau!)
     # Keep 100% real vertical jump/bounce height Z!
     off_raw = (R_yaw_fix @ (M_y2vi @ trans.T)).T
@@ -442,39 +507,71 @@ def convert_member_to_vian_v4(motion, out_path, intro_frames, total_seconds, loo
     # Fix 2: Exact 1-DOF +Z elbow hinge
     fv.project_elbows(W_all, 0, T)
 
-    # Fix 3: Native RAGE metacarpals/thumb + smooth inward curl
+    # Fix 3: Cohesive, mirror-symmetric dancer hand poses (eliminates far-field SMPL-H claw fingers
+    #        and inverted L/R thumb polarity while preserving smooth open <-> soft-grip dynamics).
     smpl_f = {
-        "L": {0: [34, 35, 36], 1: [22, 23, 24], 2: [25, 26, 27], 3: [31, 32, 33], 4: [28, 29, 30]},
-        "R": {0: [49, 50, 51], 1: [37, 38, 39], 2: [40, 41, 42], 3: [46, 47, 48], 4: [43, 44, 45]},
+        "L": {1: [22, 23, 24], 2: [25, 26, 27], 3: [31, 32, 33], 4: [28, 29, 30]},
+        "R": {1: [37, 38, 39], 2: [40, 41, 42], 3: [46, 47, 48], 4: [43, 44, 45]},
     }
-    curls, splays = {}, {}
+    # Graceful dancer finger cascade (index slightly more open -> pinky softly more curled)
+    cascade = {1: 0.84, 2: 0.94, 3: 1.04, 4: 1.14}
+    phalanx_w = [0.90, 1.02, 0.56]  # MCP, PIP, DIP relative curl weights
+    splay_base_deg = {1: 4.0, 2: 1.0, 3: -2.0, 4: -5.0}
+
     for s in "LR":
         sgn = -1.0 if s == "L" else 1.0
-        for fid, js in smpl_f[s].items():
-            for jp, sj in enumerate(js):
-                rc = poses[:, sj, 2] * sgn if sj < J else np.zeros(T)
-                rs = poses[:, sj, 1] * (-sgn) if sj < J else np.zeros(T)
-                if fid == 0:
-                    curls[(s, fid, jp)] = np.clip(fv.gauss_smooth_1d(rc, 2.5), math.radians(-10), math.radians(55))
-                    splays[(s, fid, jp)] = np.clip(fv.gauss_smooth_1d(rs, 2.5), math.radians(-20), math.radians(25))
-                else:
-                    curls[(s, fid, jp)] = np.clip(fv.gauss_smooth_1d(rc, 2.0), math.radians(4), math.radians(82))
-                    splays[(s, fid, jp)] = np.clip(fv.gauss_smooth_1d(rs, 2.0), math.radians(-12), math.radians(12)) if jp == 0 else np.zeros(T)
-    for s in "LR":
+        # Extract ONE clean cohesive hand-closure signal per hand (median across 4 fingers' MCP+PIP)
+        # so 15px video noise never stretches index to 7 deg while curling ring to 82 deg!
+        samples = []
+        for fid in (1, 2, 3, 4):
+            for jp in (0, 1):
+                sj = smpl_f[s][fid][jp]
+                if sj < J:
+                    samples.append(np.clip(poses[:, sj, 2] * sgn, 0.0, math.radians(85.0)))
+        if samples:
+            raw_grip = np.median(np.stack(samples, axis=0), axis=0)
+            raw_grip = fv.gauss_smooth_1d(raw_grip, 4.0)
+            # Compress into natural relaxed-open (12 deg) .. soft-dancer-grip (44 deg) range
+            hand_curl = math.radians(12.0) + 0.55 * np.clip(raw_grip - math.radians(12.0), 0.0, math.radians(58.0))
+        else:
+            hand_curl = np.full(T, math.radians(20.0), dtype=np.float64)
+
+        # Blend a subtle per-finger delta (capped +/-5 deg) so fingers stay alive without ever clawing
+        finger_delta = {}
+        for fid in (1, 2, 3, 4):
+            sj = smpl_f[s][fid][0]
+            if sj < J:
+                d_f = fv.gauss_smooth_1d(np.clip(poses[:, sj, 2] * sgn, 0.0, math.radians(85.0)) - raw_grip, 4.5)
+                finger_delta[fid] = np.clip(d_f * 0.22, math.radians(-5.0), math.radians(5.0))
+            else:
+                finger_delta[fid] = np.zeros(T, dtype=np.float64)
+
         ha_i = fv.BONE_INDEX[f"SKEL_{s}_Hand"]
         bases = {k: fv.quat_to_mat(v) for k, v in fv.NATIVE_FINGER_BASE_IN_HAND[s].items()}
+        # Verified exact L/R mirror polarity on Thumb00 local Y axis: L=-1, R=+1 curls into palm (-Z)
+        thumb_y_sgn = -1.0 if s == "L" else 1.0
         for t in range(T):
             W_ha = W_all[t, ha_i]
+            hc = float(hand_curl[t])
+            # Relaxed, 100% mirror-symmetric thumb linked to hand closure
             W_cur = W_ha @ bases["Finger00"]
-            for jp in range(3):
-                W_cur = W_cur @ fv.rot_z(-curls[(s, 0, jp)][t] * 0.7) @ fv.rot_y(splays[(s, 0, jp)][t] * 0.5)
-                W_all[t, fv.BONE_INDEX[f"SKEL_{s}_Finger0{jp}"]] = W_cur
+            W_cur = W_cur @ fv.rot_z(-hc * 0.24) @ fv.rot_y(thumb_y_sgn * hc * 0.14)
+            W_all[t, fv.BONE_INDEX[f"SKEL_{s}_Finger00"]] = W_cur
+            W_cur = W_cur @ fv.rot_z(-hc * 0.36)
+            W_all[t, fv.BONE_INDEX[f"SKEL_{s}_Finger01"]] = W_cur
+            W_cur = W_cur @ fv.rot_z(-hc * 0.44)
+            W_all[t, fv.BONE_INDEX[f"SKEL_{s}_Finger02"]] = W_cur
+
+            # Four cohesive dancer fingers with natural gentle splay when open
+            open_fac = max(0.25, min(1.0, (math.radians(46.0) - hc) / math.radians(34.0)))
             for fid in (1, 2, 3, 4):
                 W_meta = W_ha @ bases[f"Finger{fid}0"]
                 W_all[t, fv.BONE_INDEX[f"SKEL_{s}_Finger{fid}0"]] = W_meta
                 W_cur = W_meta
+                f_base = max(math.radians(8.0), min(math.radians(52.0), hc * cascade[fid] + float(finger_delta[fid][t])))
+                sp_rad = math.radians(splay_base_deg[fid]) * open_fac * (1.0 if s == "L" else -1.0)
                 for jp in range(3):
-                    W_cur = W_cur @ fv.rot_z(-curls[(s, fid, jp)][t]) @ fv.rot_y(splays[(s, fid, jp)][t])
+                    W_cur = W_cur @ fv.rot_z(-f_base * phalanx_w[jp]) @ (fv.rot_y(sp_rad) if jp == 0 else np.eye(3))
                     W_all[t, fv.BONE_INDEX[f"SKEL_{s}_Finger{fid}{jp+1}"]] = W_cur
 
     # Smooth C1 loop closure from end of clip back to `intro_frames` (loop_start)
@@ -604,7 +701,7 @@ def export_luau_stage_module(names, stage_xy, role_order, out_luau_path, intro_s
     src_t = np.linspace(0.0, total_s, T)
 
     lines = [
-        "-- Auto-generated by squad_stage_to_vian.py: 5-member NewJeans OMG Chorus 1 stage choreography.",
+        "-- Auto-generated by squad_stage_to_vian.py: 5-member synchronized squad stage choreography.",
         "-- Coordinates (x = right, y = forward in metres) relative to Player's frame-0 position & facing.",
         "return {",
         f"    fps = {sample_hz:.3f},",
