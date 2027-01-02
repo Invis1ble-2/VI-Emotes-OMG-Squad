@@ -230,7 +230,14 @@ function Resolve-ViseRoot([string]$RawPath) {
             return $parent
         }
     }
-    # If user selected runner root (e.g. CoinTosser-v2.1) containing bin\vise_core.dll or bin\scripts
+    # Darner / Tequila Native: if user picked runner root containing native\darner_native.dll or native\tequila_native.dll or native\vise_core.dll
+    $nativeDir = Join-Path $p "native"
+    if ((-not (Test-Path (Join-Path $p "vise_core.dll"))) -and (Test-Path -LiteralPath $nativeDir -PathType Container)) {
+        if ((Test-Path (Join-Path $nativeDir "vise_core.dll")) -or (Test-Path (Join-Path $nativeDir "darner_native.dll")) -or (Test-Path (Join-Path $nativeDir "tequila_native.dll")) -or (Test-Path (Join-Path $nativeDir "xinput1_4.dll"))) {
+            return $nativeDir
+        }
+    }
+    # If user selected runner root (e.g. CoinTosser-v2.1 / larp-more-better) containing bin\vise_core.dll or bin\scripts
     $binDir = Join-Path $p "bin"
     if ((-not (Test-Path (Join-Path $p "vise_core.dll"))) -and (Test-Path -LiteralPath $binDir -PathType Container)) {
         if ((Test-Path (Join-Path $binDir "vise_core.dll")) -or (Test-Path (Join-Path $binDir "plugins")) -or (Test-Path (Join-Path $binDir "scripts"))) {
@@ -242,9 +249,31 @@ function Resolve-ViseRoot([string]$RawPath) {
 
 function Find-DefaultViseRoot {
     $candidates = New-Object System.Collections.Generic.List[string]
-    # Check relative to installer folder
+    # 1. Check VODKA / vodka-continued and Tequila launcher-config.json (paths.larpExe)
+    $launcherCfgs = @(
+        (Join-Path $env:APPDATA "app.skuza.vodka\launcher-config.json"),
+        (Join-Path $env:LOCALAPPDATA "VODKA\launcher-config.json"),
+        (Join-Path $env:LOCALAPPDATA "app.skuza.vodka\launcher-config.json"),
+        (Join-Path $env:APPDATA "app.tequila.launcher\launcher-config.json"),
+        (Join-Path $env:LOCALAPPDATA "app.tequila.launcher\launcher-config.json")
+    )
+    foreach ($cfgPath in $launcherCfgs) {
+        if ($cfgPath -and (Test-Path -LiteralPath $cfgPath)) {
+            try {
+                $cfg = Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                $exe = $cfg.paths.larpExe
+                if (-not $exe) { $exe = $cfg.paths.larp_exe }
+                if ($exe -is [string] -and (Test-Path -LiteralPath $exe)) {
+                    $dir = Split-Path -Parent $exe
+                    $candidates.Add($dir)
+                    $candidates.Add((Join-Path $dir "native"))
+                }
+            } catch {}
+        }
+    }
+    # 2. Check relative to installer folder
     $candidates.Add((Split-Path -Parent $Script:RepoDir))
-    # Common runner paths across C/D/E drives
+    # 3. Common runner paths across C/D/E drives (VODKA, Tequila, Darner, CoinTosser, larp, Hustler)
     foreach ($drv in @("D:\", "C:\", "E:\")) {
         if (-not (Test-Path $drv)) { continue }
         foreach ($sub in @("hustler", "Games", "GTA6", "VISE", "")) {
@@ -252,8 +281,9 @@ function Find-DefaultViseRoot {
             if (-not (Test-Path $base)) { continue }
             try {
                 foreach ($dir in (Get-ChildItem -LiteralPath $base -Directory -ErrorAction SilentlyContinue)) {
-                    if ($dir.Name -match "cointosser|vodka|larp|hustler|vise") {
+                    if ($dir.Name -match "cointosser|vodka|tequila|darner|larp|hustler|vise") {
                         $candidates.Add((Join-Path $dir.FullName "bin"))
+                        $candidates.Add((Join-Path $dir.FullName "native"))
                         $candidates.Add($dir.FullName)
                     }
                 }
@@ -270,7 +300,7 @@ function Find-DefaultViseRoot {
 }
 
 function Get-RunningGameProcs {
-    $names = @("hustler", "larp", "game_scarlett_master", "vodka")
+    $names = @("hustler", "larp", "game_scarlett_master", "vodka", "tequila", "darner")
     $found = @()
     foreach ($n in $names) {
         $p = Get-Process -Name $n -ErrorAction SilentlyContinue
