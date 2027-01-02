@@ -21,6 +21,16 @@
 
 ---
 
+## AI Agent 1-Prompt Install
+
+Send this prompt to your AI Agent (Antigravity, Claude Code, Codex, Cursor, etc.):
+
+```text
+Please install this mod from https://github.com/Invis1ble-2/VI-Emotes-OMG-Squad by following the instructions in agent_instruction.md.
+```
+
+---
+
 ## Easiest Install (Windows — No Python Required!)
 
 1. Download this repository (click **Code → Download ZIP** and extract, or `git clone`).

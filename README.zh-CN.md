@@ -21,6 +21,16 @@
 
 ---
 
+## AI Agent 一键安装
+
+直接把下面这句话发给你的 AI Agent（如 Antigravity / Claude Code / Codex / Cursor 等）：
+
+```text
+请根据 https://github.com/Invis1ble-2/VI-Emotes-OMG-Squad 安装此mod，并根据 agent_instruction.md 的指示进行安装
+```
+
+---
+
 ## 一键图形安装（Windows 零依赖，无需 Python！）
 
 1. 下载本仓库（点击右上角 **Code → Download ZIP** 解压，或 `git clone`）。
