@@ -27,10 +27,10 @@ RDR_ENTRIES = [
     ("ditto_56s_m0", """    -- 5-member NewJeans Ditto 56s Pre-Chorus + Chorus 1 full squad choreography (Player=Haerin, Role1/Jason=Hanni, +3 NPCs)
     { id = "ditto_56s_m0", label = "NewJeans - Ditto Squad (5P)", intro_s = 30.448, loop_s = 28.657, loops = true, move = false, move_speed = 0.000, forward_only = true, intro_wav = true, loop_wav = true, is_new = true,
       group = { stage = "ditto_56s_stage", radius = 15.0,
-        { clip = "ditto_56s_m2", x = 0.567, y = -0.110, yaw = 0.0 },
-        { clip = "ditto_56s_m1", x = 2.489, y = -2.020, yaw = 0.0 },
-        { clip = "ditto_56s_m3", x = 1.139, y = -0.296, yaw = 0.0 },
-        { clip = "ditto_56s_m4", x = 1.484, y = -0.914, yaw = 0.0 },
+        { clip = "ditto_56s_m2", x = 0.428, y = -0.128, yaw = 0.0 },
+        { clip = "ditto_56s_m1", x = 2.422, y = -2.028, yaw = 0.0 },
+        { clip = "ditto_56s_m3", x = 1.071, y = -0.304, yaw = 0.0 },
+        { clip = "ditto_56s_m4", x = 1.416, y = -0.922, yaw = 0.0 },
       } },"""),
     ("eta_b_m3", """    -- 5-member NewJeans ETA Chorus 2 full squad choreography (Player=Danielle, Role1/Jason=Hyein, +3 NPCs)
     { id = "eta_b_m3", label = "NewJeans - ETA Squad (5P)", intro_s = 3.556, loop_s = 28.444, loops = true, move = false, move_speed = 0.000, forward_only = true, intro_wav = true, loop_wav = true, is_new = true,

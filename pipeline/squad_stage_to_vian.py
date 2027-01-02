@@ -86,16 +86,17 @@ def load_pack(pack_path: str, extract_dir: str):
     return tracks, names, motions
 
 
-# Standard SMPL-H neutral female leg segment vectors in SMPL Y-up frame (leg ~0.86m, matching GTA VI/VI-Emotes)
+# Standard SMPL-H leg segment vectors calibrated to GTA VI / VI-Emotes exact 0.86m leg benchmark
+# (matches pose_core.hpp `scale = leg_length / 0.86f` so macro entity travel & leg swing stay 1:1!)
 SMPL_LEG_OFF = {
-    1:  np.array([ 0.085, -0.065,  0.000], dtype=np.float64),  # Pelvis -> L_Hip (+X = left)
-    4:  np.array([ 0.000, -0.405,  0.000], dtype=np.float64),  # L_Hip  -> L_Knee
-    7:  np.array([ 0.000, -0.400, -0.015], dtype=np.float64),  # L_Knee -> L_Ankle
-    10: np.array([ 0.010, -0.055,  0.125], dtype=np.float64),  # L_Ankle -> L_Toe (+Z = fwd)
-    2:  np.array([-0.085, -0.065,  0.000], dtype=np.float64),  # Pelvis -> R_Hip
-    5:  np.array([ 0.000, -0.405,  0.000], dtype=np.float64),
-    8:  np.array([ 0.000, -0.400, -0.015], dtype=np.float64),
-    11: np.array([-0.010, -0.055,  0.125], dtype=np.float64),
+    1:  np.array([ 0.090, -0.068,  0.000], dtype=np.float64),  # Pelvis -> L_Hip (+X = left)
+    4:  np.array([ 0.000, -0.435,  0.000], dtype=np.float64),  # L_Hip  -> L_Knee
+    7:  np.array([ 0.000, -0.425, -0.015], dtype=np.float64),  # L_Knee -> L_Ankle
+    10: np.array([ 0.010, -0.055,  0.130], dtype=np.float64),  # L_Ankle -> L_Toe (+Z = fwd)
+    2:  np.array([-0.090, -0.068,  0.000], dtype=np.float64),  # Pelvis -> R_Hip
+    5:  np.array([ 0.000, -0.435,  0.000], dtype=np.float64),
+    8:  np.array([ 0.000, -0.425, -0.015], dtype=np.float64),
+    11: np.array([-0.010, -0.055,  0.130], dtype=np.float64),
 }
 
 
@@ -140,9 +141,9 @@ def solve_foot_locked_xy(poses, trans_vi, foot_contacts, R_align_3x3, lock_stren
     w_pair = np.minimum(fc[:-1], fc[1:])
     w_pair = np.clip((w_pair - 0.35) / 0.45, 0.0, 1.0)  # (T-1, 4)
 
-    # Also guard against sudden pose-glitch foot jumps (>0.12m/frame) corrupting root integration
+    # Also guard against sudden pose-glitch foot jumps (>0.18m/frame = 5.4 m/s) corrupting root integration
     step_mag = np.linalg.norm(d_feet, axis=-1)
-    w_pair = np.where(step_mag < 0.12, w_pair, 0.0)
+    w_pair = np.where(step_mag < 0.18, w_pair, 0.0)
 
     w_sum = w_pair.sum(axis=1)                        # (T-1,)
     stance = np.clip(w_sum, 0.0, 1.0)
@@ -320,34 +321,37 @@ def solve_shared_stage_xy(tracks, motions, min_sep_m=0.52, stage_scale=1.0):
     stances = np.zeros((K, T - 1), dtype=np.float64)
     for k, m in enumerate(motions):
         tr_vi = np.einsum("ab,tb->ta", R_align_full, m["trans"][:T])
-        pk, st_k = solve_foot_locked_xy(m["poses"][:T], tr_vi, m["foot_contacts"], R_align_full, lock_strength=0.92)
+        pk, st_k = solve_foot_locked_xy(m["poses"][:T], tr_vi, m["foot_contacts"], R_align_full, lock_strength=0.96)
         pk *= float(stage_scale)
         # Anchor frame-0 position directly to the calibrated 2D shared-stage formation!
         pk = pk - pk[0:1] + stage_xy[k, 0:1]
 
-        # Contact-gated formation drift anchor: gently track 2D studio formation without pulling planted feet
+        # Strict contact-gated formation drift anchor:
+        #   - On planted stance frames (st_k >= 0.7): almost ZERO drag (0.03 weight, <= 0.002 m/f = 0.06 m/s)
+        #   - On swing/airborne frames (st_k < 0.5): absorb slow formation drift smoothly (<= 0.008 m/f = 0.24 m/s)
         diff = stage_xy[k] - pk
         drift_target = np.column_stack([
-            fv.gauss_smooth_1d(diff[:, 0], sigma=60.0),
-            fv.gauss_smooth_1d(diff[:, 1], sigma=60.0),
+            fv.gauss_smooth_1d(diff[:, 0], sigma=75.0),
+            fv.gauss_smooth_1d(diff[:, 1], sigma=75.0),
         ])
         d_drift = np.diff(drift_target, axis=0)
-        # Weight drift injection strongly toward swing/airborne frames (0.18 during firm stance, 1.0 during swing)
-        w_free = np.clip(1.0 - 0.82 * st_k, 0.18, 1.0)
-        # Re-normalize per 3-second window so total macro formation alignment is preserved!
-        win = 90
+        w_free = np.clip(1.0 - 0.97 * st_k, 0.03, 1.0)
+        win = 120
         w_norm = np.ones_like(w_free)
         for s0 in range(0, len(w_free), win):
             s1 = min(len(w_free), s0 + win)
             mean_w = float(np.mean(w_free[s0:s1]))
             w_norm[s0:s1] = w_free[s0:s1] / max(mean_w, 0.25)
-        d_drift_gated = np.clip(d_drift * w_norm[:, None], -0.025, 0.025)
+        max_step = np.where(st_k > 0.65, 0.002, 0.008)[:, None]
+        d_drift_gated = np.clip(d_drift * w_norm[:, None], -max_step, max_step)
         drift_applied = np.zeros((T, 2), dtype=np.float64)
         drift_applied[1:] = np.cumsum(d_drift_gated, axis=0)
         p_locked[k] = pk + drift_applied
         stances[k] = st_k
 
-    # Gentle collision guard on the unified foot-locked trajectories (only when closer than min_sep_m)
+    # Contact-aware collision guard: prevents hard body clipping while strictly protecting planted feet!
+    # Push weight is shared proportionally to (1 - stance), so a moving dancer steps around a planted one
+    # rather than dragging a planted foot across the floor at >1 m/s.
     min_before = 999.0
     for t in range(T):
         for i in range(K):
@@ -357,10 +361,13 @@ def solve_shared_stage_xy(tracks, motions, min_sep_m=0.52, stage_scale=1.0):
                     min_before = d
 
     if min_sep_m > 0.0:
-        # Iterative smooth repulsion field so tight formations never overlap (min pair dist >= ~0.48m)
-        # while keeping the push velocity ultra-gentle so planted feet don't skate.
+        # Per-frame mobility: 0.15 when firmly planted, 1.0 when swinging/airborne
+        mob = np.ones((K, T), dtype=np.float64)
+        mob[:, :-1] = np.clip(1.0 - 0.85 * stances, 0.15, 1.0)
+        mob[:, -1] = mob[:, -2]
+
         push_field = np.zeros_like(p_locked)
-        for it in range(24):
+        for it in range(18):
             cur = p_locked + push_field
             for t in range(T):
                 for i in range(K):
@@ -369,16 +376,30 @@ def solve_shared_stage_xy(tracks, motions, min_sep_m=0.52, stage_scale=1.0):
                         d = float(np.linalg.norm(diff))
                         if d < min_sep_m:
                             dir_v = diff / max(d, 1e-4) if d > 0.05 else np.array([0.0, 1.0 if i < j else -1.0])
-                            push = 0.55 * (min_sep_m - d)
-                            push_field[i, t] += dir_v * push
-                            push_field[j, t] -= dir_v * push
-            if it in (10, 18):
+                            need = 0.55 * (min_sep_m - d)
+                            mi, mj = mob[i, t], mob[j, t]
+                            wi = mi / (mi + mj)
+                            wj = 1.0 - wi
+                            push_field[i, t] += dir_v * (need * 2.0 * wi)
+                            push_field[j, t] -= dir_v * (need * 2.0 * wj)
+            if it in (6, 12, 17):
                 for k in range(K):
-                    push_field[k, :, 0] = fv.gauss_smooth_1d(push_field[k, :, 0], sigma=4.0)
-                    push_field[k, :, 1] = fv.gauss_smooth_1d(push_field[k, :, 1], sigma=4.0)
+                    push_field[k, :, 0] = fv.gauss_smooth_1d(push_field[k, :, 0], sigma=12.0)
+                    push_field[k, :, 1] = fv.gauss_smooth_1d(push_field[k, :, 1], sigma=12.0)
+
+        # Rate-limit push velocity so planted feet NEVER experience sudden lateral shoves!
         for k in range(K):
-            push_field[k, :, 0] = fv.gauss_smooth_1d(push_field[k, :, 0], sigma=2.5)
-            push_field[k, :, 1] = fv.gauss_smooth_1d(push_field[k, :, 1], sigma=2.5)
+            dp = np.diff(push_field[k], axis=0)
+            lim = np.where(stances[k] > 0.65, 0.0025, 0.009)[:, None]  # <= 0.075 m/s planted, 0.27 m/s swing
+            dp_c = np.clip(dp, -lim, lim)
+            pf_clean = np.zeros((T, 2), dtype=np.float64)
+            pf_clean[0] = push_field[k, 0]
+            pf_clean[1:] = pf_clean[0] + np.cumsum(dp_c, axis=0)
+            # Gentle decay back toward target offset so cumulative clipping never drifts away
+            push_field[k] = 0.65 * pf_clean + 0.35 * np.column_stack([
+                fv.gauss_smooth_1d(push_field[k, :, 0], sigma=24.0),
+                fv.gauss_smooth_1d(push_field[k, :, 1], sigma=24.0),
+            ])
         p_locked = p_locked + push_field
 
     min_after = 999.0
@@ -868,7 +889,7 @@ def main():
     ap.add_argument("--partner1-member", type=int, default=2, help="Member index (0..4) for Role 1 / Jason (default 2=Hanni)")
     ap.add_argument("--intro-s", type=float, default=DEFAULT_INTRO_S)
     ap.add_argument("--loop-s", type=float, default=DEFAULT_LOOP_S)
-    ap.add_argument("--min-sep", type=float, default=0.56, help="Min horizontal separation (m) to prevent NPC clipping")
+    ap.add_argument("--min-sep", type=float, default=0.46, help="Min horizontal separation (m) to prevent NPC clipping")
     ap.add_argument("--stage-scale", type=float, default=1.0, help="Global stage formation spacing multiplier")
     ap.add_argument("--install-bin", default=None, help="Optional CoinTosser bin dir (e.g. D:\\hustler\\CoinTosser-v2.1\\bin) to copy poses/audio/stage")
     args = ap.parse_args()

@@ -115,13 +115,33 @@ return function(vx, E)
         return false
     end
 
-    local function clip_time(emote): number
-        local ct = if E.current_t then E.current_t() else 0.0
-        local intro_s = tonumber(emote.intro_s) or 0.0
-        local loop_s = tonumber(emote.loop_s) or 0.0
-        if emote.loop and loop_s > 0.0 and ct >= intro_s + loop_s then
+    local function game_timer_ms(): number?
+        local ok, gt = call("MISC::GET_GAME_TIMER", "->i32")
+        if ok and type(gt) == "number" then
+            return gt
+        end
+        return nil
+    end
+
+    local function clip_time(st, emote, data): number
+        -- Absolute delta against MISC::GET_GAME_TIMER() captured BEFORE group_start's ~50ms recruitment pass.
+        -- Eliminates the +0.8s..+1.0s forward clock drift from vi_emotes.luau's per-frame math.max(dt, dgt)
+        -- accumulator AND pauses cleanly in lockstep with vi-emotes-pose.asi during Pause Menu!
+        local ct: number
+        local gt_now = if st and st.gt_start ~= nil then game_timer_ms() else nil
+        if gt_now ~= nil and st.gt_start ~= nil then
+            ct = (gt_now - st.gt_start) / 1000.0
+        elseif st and st.uptime_start ~= nil and type(vx.uptime) == "number" then
+            ct = (vx.uptime :: number) - st.uptime_start
+        else
+            ct = if E.current_t then E.current_t() else 0.0
+        end
+        local intro_s = tonumber(data and data.intro_s) or tonumber(emote.intro_s) or 0.0
+        local loop_s = tonumber(data and data.loop_s) or tonumber(emote.loop_s) or 0.0
+        local loops = (emote.loop ~= false) and (emote.loops ~= false)
+        if loops and loop_s > 0.0 and ct >= intro_s + loop_s then
             ct = intro_s + (ct - intro_s) % loop_s
-        elseif not emote.loop and (intro_s + loop_s) > 0.0 then
+        elseif not loops and (intro_s + loop_s) > 0.0 then
             ct = math.min(ct, intro_s + loop_s)
         end
         return math.max(0.0, ct)
@@ -428,6 +448,11 @@ return function(vx, E)
         local g0 = vx.ground_z(fr.px, fr.py, fr.pz)
         local prh = if g0 and (fr.pz - g0) > 0.6 and (fr.pz - g0) < 1.4 then (fr.pz - g0) else 1.0
 
+        -- Capture exact t=0 BEFORE orig_group_start's ~50ms NPC scan/teleport hitch, right after
+        -- do_play() triggered pose_play() so macro stage XY stays phase-locked (<5ms) to .vian bones!
+        local gt_start = game_timer_ms()
+        local uptime_start = if type(vx.uptime) == "number" then (vx.uptime :: number) else nil
+
         scanning_stage_emote = emote
         orig_group_start(ped, emote)
         scanning_stage_emote = nil
@@ -436,6 +461,9 @@ return function(vx, E)
             emote = emote,
             ped = ped,
             data = data,
+            gt_start = gt_start,
+            uptime_start = uptime_start,
+            clock_logged = false,
             ox = fr.px,
             oy = fr.py,
             oz = fr.pz,
@@ -478,8 +506,15 @@ return function(vx, E)
             return
         end
         local ped = st.ped
-        local ct = clip_time(st.emote)
         local data = st.data
+        local ct = clip_time(st, st.emote, data)
+        if not st.clock_logged and ct >= 10.0 then
+            st.clock_logged = true
+            local legacy_t = if E.current_t then E.current_t() else -1.0
+            local up_t = if st.uptime_start ~= nil and type(vx.uptime) == "number" then ((vx.uptime :: number) - st.uptime_start) else -1.0
+            vise.log(TAG .. string.format("stage clock check: stage_ct=%.3fs | uptime=%.3fs | legacy_current_t=%.3fs (drift avoided=%+.3fs)",
+                ct, up_t, legacy_t, legacy_t - ct))
+        end
 
         if st.move_player and ped then
             local dx, dy = eval_role_xy(data, 0, ct)
