@@ -1,6 +1,6 @@
 # Agent Installation Instructions (`VI-Emotes-OMG-Squad`)
 
-This document is a strict step-by-step playbook for AI agents asked to install **VI-Emotes: NewJeans 5P Squad Dance Pack** (`OMG`, `Ditto`, `ETA`, `Attention`) for **GTA VI (`1.0.2.1`) + VISE + VI-Emotes `v2.0.1`** on Windows.
+This document is a strict step-by-step playbook for AI agents asked to install **VI-Emotes: NewJeans 5P Squad Dance Pack** (`OMG`, `Ditto`, `ETA`, `Attention`, `Supernatural`, `Hype Boy`) for **GTA VI (`1.0.2.1`) + VISE + VI-Emotes `v2.0.1`** on Windows.
 
 Follow every gate **in strict order**. Do not skip questions, do not guess paths, and do not proceed if the user fails Gate 1.
 
@@ -150,7 +150,7 @@ Before reporting completion to the user, verify **every item**:
 
 Summarize concisely:
 - Which runner base and `<VISE_ROOT>` were patched, and which prerequisites were installed vs already present.
-- All 4 dances are now on **Emote Wheel Page 1, Slots 1–4**: `OMG Squad (5P)`, `Ditto Squad (5P)`, `ETA Squad (5P)`, `Attention Squad (5P)`.
+- All 6 dances are now on **Emote Wheel Page 1, Slots 1–6**: `OMG Squad (5P)`, `Ditto Squad (5P)`, `ETA Squad (5P)`, `Attention Squad (5P)`, `Supernatural Squad (5P)`, `Hype Boy Squad (5P)`.
 - Quick controls:
   - Open wheel: hold **`B`** (KB) or **`D-Pad Left + R3`** (controller) with NPCs / Jason within 15 m.
   - Toggle Stage Fix-Cam / Freecam during dance: **`F7`** (KB) or **`D-Pad Right + R3`** (controller); **`R`** / **`D-Pad Down + R3`** resets to front view.

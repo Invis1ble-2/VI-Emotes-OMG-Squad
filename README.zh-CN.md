@@ -6,7 +6,7 @@
 
 适用于 **GTA VI（`1.0.2.1` / `VISE 0.9+` / [VI-Emotes v2.0.1](https://github.com/skicarver522/VI-Emotes)）** 的 **NewJeans 5 人完整团舞合集 Mod**。
 
-### 已收录曲目（轮盘第 1 页前 4 格）
+### 已收录曲目（轮盘第 1 页前 6 格）
 
 | 曲目 | 段落 | 时长 |
 | :--- | :--- | :--- |
@@ -14,6 +14,8 @@
 | **NewJeans - Ditto Squad (5P)** | 56 秒摇手「拉塔塔塔」+ 第一段副歌 | `30.45s` 前奏 + `28.66s` 循环 |
 | **NewJeans - ETA Squad (5P)** | 第二段副歌高潮 | `3.56s` 前奏 + `28.44s` 循环 |
 | **NewJeans - Attention Squad (5P)** | 双副歌高潮 | `36.57s` 无缝循环 |
+| **NewJeans - Supernatural Squad (5P)** | 8 拍入场 + 64 拍副歌 | `4.40s` 前奏 + `35.23s` 循环 |
+| **NewJeans - Hype Boy Squad (5P)** | 8 拍入场 + 64 拍副歌 | `4.80s` 前奏 + `38.40s` 循环 |
 
 - **5 人完整编舞与真实走位**：主控（Lucia）+ 优先拉 Jason + 自动招募附近 15 米内 3 个路人 NPC，各自独立动作与换位。
 - **无损音源 + 卡拍无缝循环**。
@@ -53,7 +55,7 @@ python install.py "D:\你的VISE根目录" --uninstall
 ## 游戏内操作
 
 1. 在较开阔、15 米内有路人（想让 Jason 一起跳可带在附近）的地方打开动作轮盘（键盘 **`B`** / 手柄 **`左方向键 + R3`**）。
-2. 在第 1 页选择 **`OMG Squad (5P)`**、**`Ditto Squad (5P)`**、**`ETA Squad (5P)`** 或 **`Attention Squad (5P)`**。
+2. 在第 1 页选择 **`OMG`**、**`Ditto`**、**`ETA`**、**`Attention`**、**`Supernatural`** 或 **`Hype Boy Squad (5P)`**。
 3. **内置舞台正面机位 / 自由镜头（Freecam）**：
 
 | 功能 | 键盘 | 手柄 |

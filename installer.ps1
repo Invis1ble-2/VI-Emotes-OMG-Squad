@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 # NewJeans 5P Squad (VI-Emotes) Zero-Dependency GUI Installer for Windows 10/11
 # Handles: Prerequisite detection, 1-click VISE / VI-Emotes v2.0.1 install (online or local ZIP),
-#          song selection (OMG / Ditto / ETA / Attention), safe idempotent Luau script patching,
+#          song selection (OMG / Ditto / ETA / Attention / Supernatural / Hype Boy), safe idempotent Luau script patching,
 #          256 KiB VISE limit check, 157-emote menu cap guard, and 1-click backup restore / uninstall.
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -114,6 +114,44 @@ $Script:Songs = @(
         { clip = "attn_b_m4", x = 1.245, y = -1.256, yaw = 0.0 },
       } },
 '@
+    },
+    @{
+        Id         = "supernatural_c1_m0"
+        Key        = "supernatural"
+        TitleZh    = "Supernatural Squad (5P)  -  8 拍入场 + 64 拍副歌 (40s)"
+        TitleEn    = "Supernatural Squad (5P)  -  8-Beat Intro + 64-Beat Chorus (40s)"
+        StageFile  = "lib\supernatural_c1_stage.luau"
+        PosePrefix = "supernatural_c1_m"
+        RdrDir     = "supernatural_c1_m0"
+        RdrEntry   = @'
+    -- 5-member NewJeans Supernatural full squad choreography (Player=Haerin, Role1/Jason=Hanni, +3 NPCs)
+    { id = "supernatural_c1_m0", label = "NewJeans - Supernatural Squad (5P)", intro_s = 4.39950, loop_s = 35.22936, loops = true, move = false, move_speed = 0.000, forward_only = true, intro_wav = true, loop_wav = true, is_new = true,
+      group = { stage = "supernatural_c1_stage", radius = 15.0,
+        { clip = "supernatural_c1_m2", x = 2.884, y = 0.989, yaw = 0.0 },
+        { clip = "supernatural_c1_m1", x = 3.842, y = 0.971, yaw = 0.0 },
+        { clip = "supernatural_c1_m3", x = 4.754, y = 0.547, yaw = 0.0 },
+        { clip = "supernatural_c1_m4", x = 1.865, y = 1.048, yaw = 0.0 },
+      } },
+'@
+    },
+    @{
+        Id         = "hypeboy_c1_m0"
+        Key        = "hypeboy"
+        TitleZh    = "Hype Boy Squad (5P)  -  8 拍入场 + 64 拍副歌 (43s)"
+        TitleEn    = "Hype Boy Squad (5P)  -  8-Beat Intro + 64-Beat Chorus (43s)"
+        StageFile  = "lib\hypeboy_c1_stage.luau"
+        PosePrefix = "hypeboy_c1_m"
+        RdrDir     = "hypeboy_c1_m0"
+        RdrEntry   = @'
+    -- 5-member NewJeans Hype Boy full squad choreography (Player=Haerin, Role1/Jason=Hanni, +3 NPCs)
+    { id = "hypeboy_c1_m0", label = "NewJeans - Hype Boy Squad (5P)", intro_s = 4.80000, loop_s = 38.40000, loops = true, move = false, move_speed = 0.000, forward_only = true, intro_wav = true, loop_wav = true, is_new = true,
+      group = { stage = "hypeboy_c1_stage", radius = 15.0,
+        { clip = "hypeboy_c1_m2", x = 0.582, y = -0.082, yaw = 0.0 },
+        { clip = "hypeboy_c1_m1", x = 0.372, y = 1.143, yaw = 0.0 },
+        { clip = "hypeboy_c1_m3", x = -0.183, y = 0.797, yaw = 0.0 },
+        { clip = "hypeboy_c1_m4", x = 0.849, y = 0.796, yaw = 0.0 },
+      } },
+'@
     }
 )
 
@@ -152,7 +190,7 @@ $Script:Text = @{
         StatusEmotesOk    = "已就绪"
         StatusEmotesMiss  = "未安装 VI-Emotes v2.0.1（缺少主脚本或 pose 插件）"
         StatusSquadNone   = "尚未安装"
-        StatusSquadPart   = "已安装 {0}/4 首，钩子 {1}"
+        StatusSquadPart   = "已安装 {0}/6 首，钩子 {1}"
         HooksOk           = "已接入"
         HooksMiss         = "未接入"
         BrowseDesc        = "请选择你的 VISE 根目录（例如 VODKA 根目录，或 CoinTosser / larp 下的 bin 文件夹）"
@@ -196,7 +234,7 @@ $Script:Text = @{
         StatusEmotesOk    = "Ready"
         StatusEmotesMiss  = "VI-Emotes v2.0.1 not found (missing plugin or core scripts)"
         StatusSquadNone   = "Not installed yet"
-        StatusSquadPart   = "{0}/4 songs installed, hooks {1}"
+        StatusSquadPart   = "{0}/6 songs installed, hooks {1}"
         HooksOk           = "active"
         HooksMiss         = "missing"
         BrowseDesc        = "Select your VISE root folder (VODKA root or CoinTosser/larp bin folder)"
@@ -547,8 +585,8 @@ $ColDanger   = [System.Drawing.Color]::FromArgb(198, 45, 55)
 $ColMuted    = [System.Drawing.Color]::FromArgb(95, 106, 125)
 
 $Form = New-Object System.Windows.Forms.Form
-$Form.Size = New-Object System.Drawing.Size(780, 740)
-$Form.MinimumSize = New-Object System.Drawing.Size(760, 710)
+$Form.Size = New-Object System.Drawing.Size(780, 788)
+$Form.MinimumSize = New-Object System.Drawing.Size(760, 756)
 $Form.StartPosition = "CenterScreen"
 $Form.BackColor = $ColBg
 $Form.Font = $FontNormal
@@ -671,7 +709,7 @@ $GrpPrereq.Controls.Add($BtnLocalEmotes)
 # 3. Dances Selection Group
 $GrpDances = New-Object System.Windows.Forms.GroupBox
 $GrpDances.Location = New-Object System.Drawing.Point(16, 338)
-$GrpDances.Size = New-Object System.Drawing.Size(732, 146)
+$GrpDances.Size = New-Object System.Drawing.Size(732, 194)
 $GrpDances.Font = $FontBold
 $Form.Controls.Add($GrpDances)
 
@@ -688,7 +726,7 @@ for ($i = 0; $i -lt $Script:Songs.Count; $i++) {
 }
 
 $ChkTrimCap = New-Object System.Windows.Forms.CheckBox
-$ChkTrimCap.Location = New-Object System.Drawing.Point(16, 120)
+$ChkTrimCap.Location = New-Object System.Drawing.Point(16, 166)
 $ChkTrimCap.Size = New-Object System.Drawing.Size(700, 22)
 $ChkTrimCap.Font = $FontSub
 $ChkTrimCap.ForeColor = $ColMuted
@@ -697,7 +735,7 @@ $GrpDances.Controls.Add($ChkTrimCap)
 
 # Action Buttons & Progress Bar
 $BtnInstall = New-Object System.Windows.Forms.Button
-$BtnInstall.Location = New-Object System.Drawing.Point(16, 494)
+$BtnInstall.Location = New-Object System.Drawing.Point(16, 542)
 $BtnInstall.Size = New-Object System.Drawing.Size(440, 40)
 $BtnInstall.Font = $FontBold
 $BtnInstall.FlatStyle = "Flat"
@@ -708,14 +746,14 @@ $BtnInstall.Cursor = "Hand"
 $Form.Controls.Add($BtnInstall)
 
 $BtnUninstall = New-Object System.Windows.Forms.Button
-$BtnUninstall.Location = New-Object System.Drawing.Point(466, 494)
+$BtnUninstall.Location = New-Object System.Drawing.Point(466, 542)
 $BtnUninstall.Size = New-Object System.Drawing.Size(176, 40)
 $BtnUninstall.Font = $FontNormal
 $BtnUninstall.Cursor = "Hand"
 $Form.Controls.Add($BtnUninstall)
 
 $BtnCancelDl = New-Object System.Windows.Forms.Button
-$BtnCancelDl.Location = New-Object System.Drawing.Point(652, 494)
+$BtnCancelDl.Location = New-Object System.Drawing.Point(652, 542)
 $BtnCancelDl.Size = New-Object System.Drawing.Size(96, 40)
 $BtnCancelDl.Font = $FontNormal
 $BtnCancelDl.Enabled = $false
@@ -723,14 +761,14 @@ $BtnCancelDl.Cursor = "Hand"
 $Form.Controls.Add($BtnCancelDl)
 
 $ProgressBar = New-Object System.Windows.Forms.ProgressBar
-$ProgressBar.Location = New-Object System.Drawing.Point(16, 542)
+$ProgressBar.Location = New-Object System.Drawing.Point(16, 590)
 $ProgressBar.Size = New-Object System.Drawing.Size(732, 16)
 $ProgressBar.Style = "Continuous"
 $Form.Controls.Add($ProgressBar)
 
 # Log Console
 $GrpLog = New-Object System.Windows.Forms.GroupBox
-$GrpLog.Location = New-Object System.Drawing.Point(16, 564)
+$GrpLog.Location = New-Object System.Drawing.Point(16, 612)
 $GrpLog.Size = New-Object System.Drawing.Size(732, 128)
 $GrpLog.Font = $FontBold
 $Form.Controls.Add($GrpLog)

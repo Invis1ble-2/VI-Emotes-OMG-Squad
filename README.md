@@ -6,7 +6,7 @@
 
 5-person synchronized **NewJeans** group dance pack for **[VI-Emotes v2.0.1](https://github.com/skicarver522/VI-Emotes)** on **GTA VI (1.0.2.1 / VISE 0.9+)**.
 
-### Included Dances (Page 1, Slots 1–4)
+### Included Dances (Page 1, Slots 1–6)
 
 | Emote | Section | Duration |
 | :--- | :--- | :--- |
@@ -14,6 +14,8 @@
 | **NewJeans - Ditto Squad (5P)** | Pre-Chorus ("Ra-ta-ta-ta") + Chorus 1 | `30.45s` intro + `28.66s` loop |
 | **NewJeans - ETA Squad (5P)** | Pre-Chorus + Chorus 2 | `3.56s` intro + `28.44s` loop |
 | **NewJeans - Attention Squad (5P)** | Double Chorus | `36.57s` seamless loop |
+| **NewJeans - Supernatural Squad (5P)** | 8-Beat Intro + 64-Beat Chorus | `4.40s` intro + `35.23s` loop |
+| **NewJeans - Hype Boy Squad (5P)** | 8-Beat Intro + 64-Beat Chorus | `4.80s` intro + `38.40s` loop |
 
 - **Full 5-member choreography** with real stage formation swaps (Player + Jason + 3 nearby NPCs within 15 m).
 - **Lossless audio** with seamless beat-matched chorus loops.
@@ -53,7 +55,7 @@ python install.py "D:\path\to\your\VISE_root" --uninstall
 ## In-Game Controls
 
 1. Open the Emote Wheel (**`B`** on keyboard / **`D-Pad Left + R3`** on controller) with NPCs (and Jason) within 15 m.
-2. Pick **`OMG Squad (5P)`**, **`Ditto Squad (5P)`**, **`ETA Squad (5P)`**, or **`Attention Squad (5P)`** on Page 1.
+2. Pick **`OMG`**, **`Ditto`**, **`ETA`**, **`Attention`**, **`Supernatural`**, or **`Hype Boy Squad (5P)`** on Page 1.
 3. **Stage Fix-Cam / Freecam** (toggle anytime while dancing):
 
 | Action | Keyboard | Controller |

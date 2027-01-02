@@ -1,4 +1,4 @@
-"""Non-destructive 1-click CLI installer for VI-Emotes-OMG-Squad (NewJeans 5P Squad Pack: OMG, Ditto, ETA, Attention).
+"""Non-destructive 1-click CLI installer for VI-Emotes-OMG-Squad (NewJeans 5P Squad Pack: 6 Songs).
 
 Note: Windows users can simply double-click `Install.bat` for the zero-dependency GUI installer
 (includes automatic prerequisite check, 1-click VISE & VI-Emotes v2.0.1 install, and uninstall/restore).
@@ -47,6 +47,22 @@ RDR_ENTRIES = [
         { clip = "attn_b_m2", x = -0.593, y = -0.901, yaw = 0.0 },
         { clip = "attn_b_m3", x = 0.767, y = -1.836, yaw = 0.0 },
         { clip = "attn_b_m4", x = 1.245, y = -1.256, yaw = 0.0 },
+      } },"""),
+    ("supernatural_c1_m0", """    -- 5-member NewJeans Supernatural full squad choreography (Player=Haerin, Role1/Jason=Hanni, +3 NPCs)
+    { id = "supernatural_c1_m0", label = "NewJeans - Supernatural Squad (5P)", intro_s = 4.39950, loop_s = 35.22936, loops = true, move = false, move_speed = 0.000, forward_only = true, intro_wav = true, loop_wav = true, is_new = true,
+      group = { stage = "supernatural_c1_stage", radius = 15.0,
+        { clip = "supernatural_c1_m2", x = 2.884, y = 0.989, yaw = 0.0 },
+        { clip = "supernatural_c1_m1", x = 3.842, y = 0.971, yaw = 0.0 },
+        { clip = "supernatural_c1_m3", x = 4.754, y = 0.547, yaw = 0.0 },
+        { clip = "supernatural_c1_m4", x = 1.865, y = 1.048, yaw = 0.0 },
+      } },"""),
+    ("hypeboy_c1_m0", """    -- 5-member NewJeans Hype Boy full squad choreography (Player=Haerin, Role1/Jason=Hanni, +3 NPCs)
+    { id = "hypeboy_c1_m0", label = "NewJeans - Hype Boy Squad (5P)", intro_s = 4.80000, loop_s = 38.40000, loops = true, move = false, move_speed = 0.000, forward_only = true, intro_wav = true, loop_wav = true, is_new = true,
+      group = { stage = "hypeboy_c1_stage", radius = 15.0,
+        { clip = "hypeboy_c1_m2", x = 0.582, y = -0.082, yaw = 0.0 },
+        { clip = "hypeboy_c1_m1", x = 0.372, y = 1.143, yaw = 0.0 },
+        { clip = "hypeboy_c1_m3", x = -0.183, y = 0.797, yaw = 0.0 },
+        { clip = "hypeboy_c1_m4", x = 0.849, y = 0.796, yaw = 0.0 },
       } },"""),
 ]
 
@@ -148,7 +164,7 @@ def patch_rdr(scripts_dir: str, dry_run: bool, keep_menu_cap: bool):
 
     to_add = [(eid, block) for eid, block in RDR_ENTRIES if f'id = "{eid}"' not in raw]
     if not to_add:
-        print("  [skip] lib/vi_emotes_rdr.luau already contains all 4 NewJeans 5P emotes")
+        print("  [skip] lib/vi_emotes_rdr.luau already contains all 6 NewJeans 5P emotes")
         return
 
     joined = nl.join(block.replace("\n", nl) for _, block in to_add)
@@ -193,7 +209,7 @@ def uninstall(scripts_dir: str, dry_run: bool):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Install NewJeans 5P Squad emotes (OMG, Ditto, ETA, Attention) into a VI-Emotes v2.0.1 VISE directory.")
+    ap = argparse.ArgumentParser(description="Install NewJeans 5P Squad emotes (6 songs: OMG, Ditto, ETA, Attention, Supernatural, Hype Boy) into a VI-Emotes v2.0.1 VISE directory.")
     ap.add_argument("vise_root", help="Path to your VISE root directory (the folder containing `scripts/` and `plugins/`)")
     ap.add_argument("--dry-run", action="store_true", help="Verify compatibility without modifying files")
     ap.add_argument("--no-trim-menu", action="store_true", help="Do not comment out trailing legacy emotes for the 157-emote Insert menu cap")
@@ -221,7 +237,7 @@ def main():
     patch_main(scripts_dir, dry_run=args.dry_run)
     patch_rdr(scripts_dir, dry_run=args.dry_run, keep_menu_cap=not args.no_trim_menu)
     print(f"\nDone! Installed {n} asset files and patched VI-Emotes hooks.")
-    print("In GTA VI: open the Emote Wheel (B / D-Pad Left + R3) -> Page 1: OMG / Ditto / ETA / Attention Squad (5P).")
+    print("In GTA VI: open the Emote Wheel (B / D-Pad Left + R3) -> Page 1: OMG / Ditto / ETA / Attention / Supernatural / Hype Boy Squad (5P).")
     print("Press F7 (or D-Pad Right + R3) during any dance to toggle the Stage Fix-Cam / 6-DoF Freecam!")
 
 
