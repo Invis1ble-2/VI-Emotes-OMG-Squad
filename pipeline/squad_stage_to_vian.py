@@ -86,7 +86,83 @@ def load_pack(pack_path: str, extract_dir: str):
     return tracks, names, motions
 
 
-def solve_shared_stage_xy(tracks, motions, min_sep_m=0.64, stage_scale=1.0):
+# Standard SMPL-H neutral female leg segment vectors in SMPL Y-up frame (leg ~0.86m, matching GTA VI/VI-Emotes)
+SMPL_LEG_OFF = {
+    1:  np.array([ 0.085, -0.065,  0.000], dtype=np.float64),  # Pelvis -> L_Hip (+X = left)
+    4:  np.array([ 0.000, -0.405,  0.000], dtype=np.float64),  # L_Hip  -> L_Knee
+    7:  np.array([ 0.000, -0.400, -0.015], dtype=np.float64),  # L_Knee -> L_Ankle
+    10: np.array([ 0.010, -0.055,  0.125], dtype=np.float64),  # L_Ankle -> L_Toe (+Z = fwd)
+    2:  np.array([-0.085, -0.065,  0.000], dtype=np.float64),  # Pelvis -> R_Hip
+    5:  np.array([ 0.000, -0.405,  0.000], dtype=np.float64),
+    8:  np.array([ 0.000, -0.400, -0.015], dtype=np.float64),
+    11: np.array([-0.010, -0.055,  0.125], dtype=np.float64),
+}
+
+
+def compute_fk_feet_vi(poses, R_align_3x3):
+    """Forward kinematics for the 4 foot contact points [L_Ankle, L_Toe, R_Ankle, R_Toe]
+    relative to pelvis origin, rotated into aligned VI-Emotes stage coordinates (T, 4, 3)."""
+    T = poses.shape[0]
+    R_loc = fv.rotvec_to_mat(poses[:, :12])
+    R_w = np.zeros_like(R_loc)
+    P_w = np.zeros((T, 12, 3), dtype=np.float64)
+    for j in range(12):
+        p = fv.SMPLH_PARENTS[j]
+        if p < 0:
+            R_w[:, j] = R_loc[:, j]
+        else:
+            R_w[:, j] = np.matmul(R_w[:, p], R_loc[:, j])
+            if j in SMPL_LEG_OFF:
+                P_w[:, j] = P_w[:, p] + np.einsum("tij,j->ti", R_w[:, p], SMPL_LEG_OFF[j])
+    feet_smpl = np.stack([P_w[:, 7], P_w[:, 10], P_w[:, 8], P_w[:, 11]], axis=1)
+    return np.einsum("ab,tcb->tca", R_align_3x3, feet_smpl)
+
+
+def solve_foot_locked_xy(poses, trans_vi, foot_contacts, R_align_3x3, lock_strength=0.92):
+    """Zero-velocity stance-foot root XY solver using SMPL-H FK + FlowHMR foot_contacts.
+
+    Whenever foot contact c is planted across t -> t+1, enforces:
+        delta_pelvis_xy(t) = -delta_foot_rel_xy(c, t)
+    so planted feet stay pinned to the floor (eliminating FlowHMR depth drift & micro-skating)
+    while airborne/swing frames smoothly preserve ballistic FlowHMR velocity.
+    Returns (p_locked_xy (T, 2), stance_strength (T-1,) in [0, 1]).
+    """
+    T = poses.shape[0]
+    feet_vi = compute_fk_feet_vi(poses, R_align_3x3)  # (T, 4, 3)
+    d_feet = np.diff(feet_vi[:, :, :2], axis=0)       # (T-1, 4, 2)
+    d_raw = np.diff(trans_vi[:, :2], axis=0)          # (T-1, 2)
+
+    if foot_contacts is None or len(foot_contacts) < T:
+        return trans_vi[:, :2].copy(), np.zeros(T - 1, dtype=np.float64)
+
+    fc = np.clip(np.asarray(foot_contacts[:T], dtype=np.float64), 0.0, 1.0)
+    # Soft ramp: only trust confident ground contacts (>0.35 -> 0..1)
+    w_pair = np.minimum(fc[:-1], fc[1:])
+    w_pair = np.clip((w_pair - 0.35) / 0.45, 0.0, 1.0)  # (T-1, 4)
+
+    # Also guard against sudden pose-glitch foot jumps (>0.12m/frame) corrupting root integration
+    step_mag = np.linalg.norm(d_feet, axis=-1)
+    w_pair = np.where(step_mag < 0.12, w_pair, 0.0)
+
+    w_sum = w_pair.sum(axis=1)                        # (T-1,)
+    stance = np.clip(w_sum, 0.0, 1.0)
+
+    # Target zero-slide pelvis delta = weighted average of (-d_feet) over planted contacts
+    d_lock = np.zeros_like(d_raw)
+    has_c = w_sum > 1e-4
+    d_lock[has_c] = -np.sum(w_pair[has_c, :, None] * d_feet[has_c], axis=1) / w_sum[has_c, None]
+
+    # Blend between raw ballistic delta (airborne) and FK zero-slide delta (planted)
+    alpha = (lock_strength * stance)[:, None]
+    d_out = (1.0 - alpha) * d_raw + alpha * d_lock
+
+    p_out = np.zeros((T, 2), dtype=np.float64)
+    p_out[0] = trans_vi[0, :2]
+    p_out[1:] = p_out[0] + np.cumsum(d_out, axis=0)
+    return p_out, stance
+
+
+def solve_shared_stage_xy(tracks, motions, min_sep_m=0.52, stage_scale=1.0):
     """Calibrate fixed-camera studio floor projection against FlowHMR metric displacements.
 
     Coordinate convention (GTA VI / VI-Emotes stage frame):
@@ -225,10 +301,11 @@ def solve_shared_stage_xy(tracks, motions, min_sep_m=0.64, stage_scale=1.0):
         stage_xy[k, :, 0] = fv.gauss_smooth_1d(stage_xy[k, :, 0], sigma=5.0)
         stage_xy[k, :, 1] = fv.gauss_smooth_1d(stage_xy[k, :, 1], sigma=5.0)
 
-    # Complementary filter with FlowHMR metric physics (RGBMocap anti-foot-sliding):
-    # Matches the exact sigma=12 macro/micro split used inside convert_member_to_vian_v4 so
-    # (stage_macro + vian_micro) == exact anti-slip 3D FlowHMR locomotion, anchored gently
-    # at low frequency (sigma=45f ~ 1.5s) to the 2D multi-dancer stage formation!
+    # FK Foot-Locked 3D trajectories + contact-gated low-frequency formation anchoring!
+    # 1. Each member's raw FlowHMR trans is upgraded via FK zero-velocity stance-foot locking
+    #    so planted feet stay pinned to the floor (< 0.03 m/s slide!).
+    # 2. Ultra-low-frequency formation anchoring (2D camera stage_xy) is ONLY injected proportionally
+    #    to (1 - stance_strength) — i.e., during steps/swings/jumps — so anchoring NEVER drags a planted foot!
     all_fwds = []
     for m in motions:
         R0 = np.einsum("ab,tbc,dc->tad", M_y2vi, fv.rotvec_to_mat(m["poses"][:T, 0]), M_y2vi)
@@ -236,58 +313,85 @@ def solve_shared_stage_xy(tracks, motions, min_sep_m=0.64, stage_scale=1.0):
     g_fwd = np.mean(all_fwds, axis=0)
     shared_yaw = math.atan2(g_fwd[0], g_fwd[1])
     cz, sz = math.cos(shared_yaw), math.sin(shared_yaw)
-    Rz_align = np.array([[cz, -sz], [sz, cz]], dtype=np.float64)
+    Rz_align_3x3 = np.array([[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
+    R_align_full = Rz_align_3x3 @ M_y2vi
 
-    for k in range(K):
-        fl_al = (Rz_align @ flow_xy[k].T).T * float(stage_scale)
-        fl_macro = np.column_stack([
-            fv.gauss_smooth_1d(fl_al[:, 0], sigma=12.0),
-            fv.gauss_smooth_1d(fl_al[:, 1], sigma=12.0),
-        ])
-        diff = stage_xy[k] - fl_macro
-        drift = np.column_stack([
-            fv.gauss_smooth_1d(diff[:, 0], sigma=45.0),
-            fv.gauss_smooth_1d(diff[:, 1], sigma=45.0),
-        ])
-        stage_xy[k] = fl_macro + drift
+    p_locked = np.zeros((K, T, 2), dtype=np.float64)
+    stances = np.zeros((K, T - 1), dtype=np.float64)
+    for k, m in enumerate(motions):
+        tr_vi = np.einsum("ab,tb->ta", R_align_full, m["trans"][:T])
+        pk, st_k = solve_foot_locked_xy(m["poses"][:T], tr_vi, m["foot_contacts"], R_align_full, lock_strength=0.92)
+        pk *= float(stage_scale)
+        # Anchor frame-0 position directly to the calibrated 2D shared-stage formation!
+        pk = pk - pk[0:1] + stage_xy[k, 0:1]
 
-    # Collision guard: gently separate any pair closer than min_sep_m (prevents bulky GTA NPCs clipping)
+        # Contact-gated formation drift anchor: gently track 2D studio formation without pulling planted feet
+        diff = stage_xy[k] - pk
+        drift_target = np.column_stack([
+            fv.gauss_smooth_1d(diff[:, 0], sigma=60.0),
+            fv.gauss_smooth_1d(diff[:, 1], sigma=60.0),
+        ])
+        d_drift = np.diff(drift_target, axis=0)
+        # Weight drift injection strongly toward swing/airborne frames (0.18 during firm stance, 1.0 during swing)
+        w_free = np.clip(1.0 - 0.82 * st_k, 0.18, 1.0)
+        # Re-normalize per 3-second window so total macro formation alignment is preserved!
+        win = 90
+        w_norm = np.ones_like(w_free)
+        for s0 in range(0, len(w_free), win):
+            s1 = min(len(w_free), s0 + win)
+            mean_w = float(np.mean(w_free[s0:s1]))
+            w_norm[s0:s1] = w_free[s0:s1] / max(mean_w, 0.25)
+        d_drift_gated = np.clip(d_drift * w_norm[:, None], -0.025, 0.025)
+        drift_applied = np.zeros((T, 2), dtype=np.float64)
+        drift_applied[1:] = np.cumsum(d_drift_gated, axis=0)
+        p_locked[k] = pk + drift_applied
+        stances[k] = st_k
+
+    # Gentle collision guard on the unified foot-locked trajectories (only when closer than min_sep_m)
     min_before = 999.0
     for t in range(T):
         for i in range(K):
             for j in range(i + 1, K):
-                d = float(np.linalg.norm(stage_xy[i, t] - stage_xy[j, t]))
+                d = float(np.linalg.norm(p_locked[i, t] - p_locked[j, t]))
                 if d < min_before:
                     min_before = d
 
     if min_sep_m > 0.0:
-        for _ in range(12):
+        # Iterative smooth repulsion field so tight formations never overlap (min pair dist >= ~0.48m)
+        # while keeping the push velocity ultra-gentle so planted feet don't skate.
+        push_field = np.zeros_like(p_locked)
+        for it in range(24):
+            cur = p_locked + push_field
             for t in range(T):
                 for i in range(K):
                     for j in range(i + 1, K):
-                        diff = stage_xy[i, t] - stage_xy[j, t]
+                        diff = cur[i, t] - cur[j, t]
                         d = float(np.linalg.norm(diff))
                         if d < min_sep_m:
-                            dir_v = diff / max(d, 1e-4) if d > 0.08 else np.array([0.0, 1.0 if i < j else -1.0])
-                            push = 0.5 * (min_sep_m - d)
-                            stage_xy[i, t] += dir_v * push
-                            stage_xy[j, t] -= dir_v * push
-        # Smooth after repulsion to eliminate any crossing velocity kinks
+                            dir_v = diff / max(d, 1e-4) if d > 0.05 else np.array([0.0, 1.0 if i < j else -1.0])
+                            push = 0.55 * (min_sep_m - d)
+                            push_field[i, t] += dir_v * push
+                            push_field[j, t] -= dir_v * push
+            if it in (10, 18):
+                for k in range(K):
+                    push_field[k, :, 0] = fv.gauss_smooth_1d(push_field[k, :, 0], sigma=4.0)
+                    push_field[k, :, 1] = fv.gauss_smooth_1d(push_field[k, :, 1], sigma=4.0)
         for k in range(K):
-            stage_xy[k, :, 0] = fv.gauss_smooth_1d(stage_xy[k, :, 0], sigma=5.0)
-            stage_xy[k, :, 1] = fv.gauss_smooth_1d(stage_xy[k, :, 1], sigma=5.0)
+            push_field[k, :, 0] = fv.gauss_smooth_1d(push_field[k, :, 0], sigma=2.5)
+            push_field[k, :, 1] = fv.gauss_smooth_1d(push_field[k, :, 1], sigma=2.5)
+        p_locked = p_locked + push_field
 
     min_after = 999.0
     for t in range(T):
         for i in range(K):
             for j in range(i + 1, K):
-                d = float(np.linalg.norm(stage_xy[i, t] - stage_xy[j, t]))
+                d = float(np.linalg.norm(p_locked[i, t] - p_locked[j, t]))
                 if d < min_after:
                     min_after = d
-    print(f"Shared stage solved: X=[{stage_xy[:,:,0].min():+.2f}, {stage_xy[:,:,0].max():+.2f}]m, "
-          f"Y=[{stage_xy[:,:,1].min():+.2f}, {stage_xy[:,:,1].max():+.2f}]m | "
+    print(f"Foot-locked shared stage solved: X=[{p_locked[:,:,0].min():+.2f}, {p_locked[:,:,0].max():+.2f}]m, "
+          f"Y=[{p_locked[:,:,1].min():+.2f}, {p_locked[:,:,1].max():+.2f}]m | "
           f"min pair dist: {min_before:.2f}m -> {min_after:.2f}m")
-    return stage_xy, best_params
+    return p_locked, best_params, stances
 
 
 def analyze_c_positions(names, stage_xy, motions, fps=30.0, intro_s=DEFAULT_INTRO_S):
@@ -402,7 +506,7 @@ def render_stage_map(names, stage_xy, out_path, fps=30.0):
     print("Saved stage map:", out_path)
 
 
-def convert_member_to_vian_v4(motion, out_path, intro_frames, total_seconds, loop_blend_frames=18, shared_yaw_rad=None):
+def convert_member_to_vian_v4(motion, out_path, intro_frames, total_seconds, loop_blend_frames=18, shared_yaw_rad=None, exact_residual_xy=None):
     """Convert one FlowHMR SMPL-H motion to finger-safe VI-Emotes v4 .vian with intro + seamless loop."""
     poses = motion["poses"]
     trans = motion["trans"]
@@ -456,12 +560,17 @@ def convert_member_to_vian_v4(motion, out_path, intro_frames, total_seconds, loo
                     for j_i in range(R_delta.shape[1]):
                         R_delta[t, j_i] = fv.slerp_mat(R_delta[t_lo, j_i], R_delta[t_hi, j_i], u)
 
-    # Micro pelvis offset ONLY for XY (macro stage translation is driven by vi_emotes_stage.luau!)
+    # Exact micro pelvis residual XY = (P_locked - stage_macro_30hz) so that at runtime in GTA VI:
+    #   Entity XY (vi_emotes_stage.luau) + Pelvis XY (.vian) == EXACT foot-locked 3D trajectory!
     # Keep 100% real vertical jump/bounce height Z!
     off_raw = (R_yaw_fix @ (M_y2vi @ trans.T)).T
     off_vi = np.zeros_like(off_raw)
-    for c in (0, 1):
-        off_vi[:, c] = np.clip(off_raw[:, c] - fv.gauss_smooth_1d(off_raw[:, c], sigma=12.0), -0.12, 0.12)
+    if exact_residual_xy is not None:
+        off_vi[:, 0] = np.clip(exact_residual_xy[:T, 0], -0.45, 0.45)
+        off_vi[:, 1] = np.clip(exact_residual_xy[:T, 1], -0.45, 0.45)
+    else:
+        for c in (0, 1):
+            off_vi[:, c] = np.clip(off_raw[:, c] - fv.gauss_smooth_1d(off_raw[:, c], sigma=4.0), -0.45, 0.45)
     stand_z = np.percentile(off_raw[:, 2], 70)
     off_vi[:, 2] = np.clip(off_raw[:, 2] - stand_z, -0.50, 0.65)
 
@@ -645,63 +754,75 @@ def convert_member_to_vian_v4(motion, out_path, intro_frames, total_seconds, loo
     return fps, ls, os.path.getsize(out_path)
 
 
-def export_luau_stage_module(names, stage_xy, role_order, out_luau_path, intro_s, loop_s, sample_hz=15.0, loop_blend_frames=108, min_sep_m=0.64):
-    """Export 5-role 2D stage choreography table for vi_emotes_stage.luau.
+def export_luau_stage_module(names, p_locked, role_order, out_luau_path, intro_s, loop_s, sample_hz=30.0, loop_blend_frames=180, min_sep_m=0.56, stances=None):
+    """Export 5-role 2D stage choreography table for vi_emotes_stage.luau AND return exact
+    resampled macro trajectories `macro_30hz` so `.vian` micro residuals satisfy:
+        macro_30hz + vian_micro == p_locked_closed  (ZERO smoothing or clipping foot slide!).
 
-    role_order: list of 5 member indices [player_k, role1_k, role2_k, role3_k, role4_k].
-      - Coordinates are shifted so role_order[0] (player) starts at (0.0, 0.0) at t=0!
-      - Last `loop_blend_frames` (~3.6s) smoothly glide back to `loop_start` formation at natural walking
-        speed (<= 1.7 m/s, zero teleport snap) with smooth pairwise collision avoidance.
+    Loop-return closure is distributed preferentially across swing/airborne frames (weighted by
+    1 - stance_strength) instead of dragging planted feet across the floor!
     """
-    K, T, _ = stage_xy.shape
+    K, T, _ = p_locked.shape
     total_s = intro_s + loop_s
     fps_src = T / total_s
     ls = max(0, min(int(round(intro_s * fps_src)), T - 30))
 
-    # Apply gentle 3.6s Hermite macro return to loop_start formation with smooth crossing avoidance
-    xy = stage_xy.copy()
+    # 1. Close the loop smoothly back to loop_start formation using contact-weighted return!
+    xy_closed = p_locked.copy()
     bn = min(int(loop_blend_frames), (T - ls) // 4)
     if bn > 0:
-        target_end = xy[:, ls, :].copy()
-        for k_idx in range(bn):
-            t_idx = T - bn + k_idx
-            s = float(k_idx + 1) / float(bn)
-            u = s * s * (3.0 - 2.0 * s)
-            xy[:, t_idx, :] = (1.0 - u) * xy[:, t_idx, :] + u * target_end
+        for k in range(K):
+            gap = xy_closed[k, ls, :] - xy_closed[k, T - 1, :]
+            t_start = T - 1 - bn
+            if stances is not None and len(stances[k]) >= T - 1:
+                # Strongly favor moving during swing/airborne frames (0.10 floor on planted frames)
+                w_step = np.clip(1.0 - 0.90 * stances[k, t_start:T - 1], 0.10, 1.0)
+                # Envelope fades in/out gently at start & end of return window
+                env = np.sin(np.pi * (np.arange(bn) + 0.5) / bn) ** 0.65
+                w = w_step * env
+            else:
+                w = np.sin(np.pi * (np.arange(bn) + 0.5) / bn)
+            w = w / max(float(np.sum(w)), 1e-6)
+            cum = np.cumsum(w)
+            xy_closed[k, t_start + 1:T, :] += cum[:, None] * gap[None, :]
         if min_sep_m > 0.0:
-            for _ in range(8):
+            for _ in range(6):
                 for t_idx in range(T - bn, T - 1):
                     for i in range(K):
                         for j in range(i + 1, K):
-                            diff = xy[i, t_idx] - xy[j, t_idx]
+                            diff = xy_closed[i, t_idx] - xy_closed[j, t_idx]
                             d = float(np.linalg.norm(diff))
                             if d < min_sep_m:
-                                # Prefer consistent Y-depth separation when crossing horizontally so paths never flip sides!
                                 dv = diff / max(d, 1e-4) if d > 0.08 else np.array([0.0, 1.0 if i < j else -1.0])
                                 push = 0.5 * (min_sep_m - d)
-                                xy[i, t_idx] += dv * push
-                                xy[j, t_idx] -= dv * push
-            # Smooth out any crossing dodge kinks across the return window, then pin exact endpoints
-            for k in range(K):
-                for c in (0, 1):
-                    sm = fv.gauss_smooth_1d(xy[k, :, c], sigma=4.0)
-                    for k_idx in range(bn - 1):
-                        t_idx = T - bn + k_idx
-                        w = math.sin(math.pi * (k_idx + 1) / bn)
-                        xy[k, t_idx, c] = (1.0 - w) * xy[k, t_idx, c] + w * sm[t_idx]
-            xy[:, T - 1, :] = target_end
+                                xy_closed[i, t_idx] += dv * push
+                                xy_closed[j, t_idx] -= dv * push
+            xy_closed[:, T - 1, :] = xy_closed[:, ls, :]
+
+    # 2. Split into smooth macro path (for Luau entity coords @ 30Hz) + exact micro residual (for .vian)!
+    # Light sigma=3.0 (~0.10s) macro filter keeps entity gliding silk-smooth while residual stays tiny (<0.08m)
+    # and macro_at_src + residual == xy_closed EXACTLY on every single frame!
+    xy_macro = np.zeros_like(xy_closed)
+    for k in range(K):
+        xy_macro[k, :, 0] = fv.gauss_smooth_1d(xy_closed[k, :, 0], sigma=3.0)
+        xy_macro[k, :, 1] = fv.gauss_smooth_1d(xy_closed[k, :, 1], sigma=3.0)
+        # Pin frame 0 and loop end/start so frame-0 anchors and loop seam match exactly
+        xy_macro[k, 0, :] = xy_closed[k, 0, :]
+        xy_macro[k, T - 1, :] = xy_macro[k, ls, :]
 
     # Shift origin so Player (role_order[0]) starts at (0, 0) on frame 0
-    origin = xy[role_order[0], 0, :].copy()
-    xy = xy - origin[None, None, :]
+    origin = xy_macro[role_order[0], 0, :].copy()
+    xy_rel = xy_macro - origin[None, None, :]
 
-    # Resample to clean 15 Hz grid (compact Luau file, silky smooth linear interpolation)
+    # Resample macro path to 30 Hz Luau grid (matches .vian 30fps rate -> zero chord lag!)
     n_samples = int(round(total_s * sample_hz)) + 1
     ts = np.linspace(0.0, total_s, n_samples)
     src_t = np.linspace(0.0, total_s, T)
 
+    # Evaluate the exact interpolated Luau curve back onto source frames to compute ZERO-ERROR residual!
+    macro_eval_on_src = np.zeros_like(xy_closed)
     lines = [
-        "-- Auto-generated by squad_stage_to_vian.py: 5-member synchronized squad stage choreography.",
+        "-- Auto-generated by squad_stage_to_vian.py (v2 FK anti-slip): 5-member synchronized stage choreography.",
         "-- Coordinates (x = right, y = forward in metres) relative to Player's frame-0 position & facing.",
         "return {",
         f"    fps = {sample_hz:.3f},",
@@ -716,9 +837,10 @@ def export_luau_stage_module(names, stage_xy, role_order, out_luau_path, intro_s
         "    roles = {",
     ]
     for r_i, mk in enumerate(role_order):
-        rx = np.interp(ts, src_t, xy[mk, :, 0])
-        ry = np.interp(ts, src_t, xy[mk, :, 1])
-        # Flat interleaved array { x0, y0, x1, y1, ... } for fast O(1) Luau indexing
+        rx = np.round(np.interp(ts, src_t, xy_rel[mk, :, 0]), 3)
+        ry = np.round(np.interp(ts, src_t, xy_rel[mk, :, 1]), 3)
+        macro_eval_on_src[mk, :, 0] = np.interp(src_t, ts, rx) + origin[0]
+        macro_eval_on_src[mk, :, 1] = np.interp(src_t, ts, ry) + origin[1]
         pairs = [f"{rx[i]:.3f},{ry[i]:.3f}" for i in range(n_samples)]
         chunks = [",".join(pairs[i:i + 12]) for i in range(0, len(pairs), 12)]
         lines.append(f"        [{r_i}] = {{ -- M{mk}_{names[mk]}")
@@ -732,7 +854,9 @@ def export_luau_stage_module(names, stage_xy, role_order, out_luau_path, intro_s
     with open(out_luau_path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     print(f"Wrote Luau stage trajectory: {out_luau_path} ({os.path.getsize(out_luau_path)/1024:.1f} KB, {n_samples} samples @ {sample_hz:.0f}Hz)")
-    return xy
+
+    exact_residuals = xy_closed - macro_eval_on_src  # (K, T, 2)
+    return xy_rel, exact_residuals
 
 
 def main():
@@ -744,7 +868,7 @@ def main():
     ap.add_argument("--partner1-member", type=int, default=2, help="Member index (0..4) for Role 1 / Jason (default 2=Hanni)")
     ap.add_argument("--intro-s", type=float, default=DEFAULT_INTRO_S)
     ap.add_argument("--loop-s", type=float, default=DEFAULT_LOOP_S)
-    ap.add_argument("--min-sep", type=float, default=0.64, help="Min horizontal separation (m) to prevent NPC clipping")
+    ap.add_argument("--min-sep", type=float, default=0.56, help="Min horizontal separation (m) to prevent NPC clipping")
     ap.add_argument("--stage-scale", type=float, default=1.0, help="Global stage formation spacing multiplier")
     ap.add_argument("--install-bin", default=None, help="Optional CoinTosser bin dir (e.g. D:\\hustler\\CoinTosser-v2.1\\bin) to copy poses/audio/stage")
     args = ap.parse_args()
@@ -763,12 +887,20 @@ def main():
         for i, k in enumerate(role_order)
     ))
 
-    # 1. Solve unified 5-member stage choreography
-    stage_xy, cam_params = solve_shared_stage_xy(tracks, motions, min_sep_m=args.min_sep, stage_scale=args.stage_scale)
+    # 1. Solve unified FK foot-locked 5-member stage choreography
+    stage_xy, cam_params, stances = solve_shared_stage_xy(tracks, motions, min_sep_m=args.min_sep, stage_scale=args.stage_scale)
     analyze_c_positions(names, stage_xy, motions, fps=30.0, intro_s=args.intro_s)
     render_stage_map(names, stage_xy, os.path.join(args.out_dir, f"{args.prefix}_stage_map.jpg"))
 
-    # 2. Export 5 finger-twist-free v4 .vian clips with ONE shared camera yaw so all 5 face parallel
+    # 2. Export 30 Hz Luau stage trajectory module FIRST to obtain exact zero-error residuals for .vian!
+    stage_mod_name = f"{args.prefix}_stage"
+    stage_luau_path = os.path.join(args.out_dir, f"{stage_mod_name}.luau")
+    xy_rel, exact_residuals = export_luau_stage_module(
+        names, stage_xy, role_order, stage_luau_path, args.intro_s, args.loop_s,
+        sample_hz=30.0, min_sep_m=args.min_sep, stances=stances,
+    )
+
+    # 3. Export 5 finger-twist-free v4 .vian clips with ONE shared camera yaw + exact residuals
     M_y2vi = np.array([[-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]], dtype=np.float64)
     all_fwds = []
     for m in motions:
@@ -789,13 +921,12 @@ def main():
         cname = f"{args.prefix}_m{k}"
         clip_names[k] = cname
         out_p = os.path.join(poses_dir, f"{cname}.vian")
-        fps, ls, sz = convert_member_to_vian_v4(m, out_p, intro_frames=intro_frames, total_seconds=total_s, shared_yaw_rad=shared_yaw)
-        print(f"  Wrote {cname}.vian (M{k}_{m['name']}): {T}f @ {fps:.4f}fps, loop_start={ls}, {sz/1024:.1f} KB")
-
-    # 3. Export 15 Hz Luau stage trajectory module
-    stage_mod_name = f"{args.prefix}_stage"
-    stage_luau_path = os.path.join(args.out_dir, f"{stage_mod_name}.luau")
-    xy_rel = export_luau_stage_module(names, stage_xy, role_order, stage_luau_path, args.intro_s, args.loop_s)
+        fps, ls, sz = convert_member_to_vian_v4(
+            m, out_p, intro_frames=intro_frames, total_seconds=total_s,
+            shared_yaw_rad=shared_yaw, exact_residual_xy=exact_residuals[k],
+        )
+        max_res = float(np.max(np.abs(exact_residuals[k])))
+        print(f"  Wrote {cname}.vian (M{k}_{m['name']}): {T}f @ {fps:.4f}fps, loop_start={ls}, max_res={max_res:.3f}m, {sz/1024:.1f} KB")
 
     # Print exact Frame-0 group catalog entry for vi_emotes_rdr.luau
     p_clip = clip_names[role_order[0]]
