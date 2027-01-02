@@ -33,6 +33,36 @@ return function(vx, E)
     local DEFAULT_CAM_HASH = vise.joaat("DEFAULT_SCRIPTED_CAMERA")
     local ROT_ORDER_ZYX = 2
 
+    -- Binary-verified GTA VI 1.0.2.1 gameplay control hashes suppressed while Stage Freecam is active
+    -- so flying/zooming/resetting NEVER leaks into the game (phone, weapon wheel, jump, melee, cover,
+    -- crouch, aim/shoot, radio, interact, or underlying camera spin). Pause Menu (Esc/Start) stays free.
+    local FREECAM_BLOCK_CONTROLS: { number } = {
+        -- Movement (WASD / Left Stick), crouch (Ctrl / LS), jump (Space), sprint (Shift), dive
+        0x4D8FB4C1, 0xFDA83190, 0x1F8EEF84, 0xFB56DD5B, 0x5418D8AB, 0x091178D0,
+        0xDB096B85, 0x43CDA5B0, 0xD9D0E1C0, 0x8FFC75D6, 0x06052D11,
+        -- Cover (Q / RB), reload & melee (R / B), attack (RT), aim (LT), lock-on, enter vehicle, special
+        0xDE794E3E, 0xCEE12B50, 0xE30CD707, 0xB2F377E8, 0xCEFD9220,
+        0x07CE1E61, 0xF84FA74F, 0xF8982F00, 0xF63A17F9, 0x26A18F47, 0x09A92B8B,
+        -- Phone (Up Arrow / DPAD_UP), char wheel, radar, HUD, talk, context/interact (E), radio
+        0x4CF871D0, 0x972F8D1E, 0x0F39B3D4, 0xE8342FF2, 0x580C4473,
+        0x7DCA9C75, 0xB73BCA77, 0xF19BE385, 0xF6BB7378, 0x424BD2D2, 0x22E0F7E7, 0x9785CE13,
+        -- Look behind (C / RS) & gameplay camera look axes (Right Stick / mouse look)
+        0x9959A6F0, 0x7DA48D2A, 0xA987235F, 0xD2047988,
+        0xC0651D40, 0x8ED92E16, 0x08F8BC6D, 0xA1EB1353, 0x5D4CBC22, 0x1863BE3D,
+        0x3C38CE23, 0x18597A71, 0x39CCABD5, 0xA6B769E9, 0x27A5EBC0,
+    }
+
+    local function suppress_freecam_game_inputs()
+        if vx.WHEEL_BLOCK_WPN then
+            for _, h in ipairs(vx.WHEEL_BLOCK_WPN) do
+                call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, h, true)
+            end
+        end
+        for _, h in ipairs(FREECAM_BLOCK_CONTROLS) do
+            call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, h, false)
+        end
+    end
+
     local stage_cache: { [string]: any } = {}
     local function load_stage(name: string?): any
         if type(name) ~= "string" or name == "" then
@@ -120,6 +150,7 @@ return function(vx, E)
     local key_prev: { [number]: boolean } = {}
     local pad_combo_prev = false
     local pad_reset_prev = false
+    local cam_block_grace = 0.0
     local last_clk = E.clock()
 
     local function vk_down(vk: number): boolean
@@ -185,7 +216,11 @@ return function(vx, E)
     end
 
     local function stage_cam_stop(reason: string?)
+        local was_on = vx.stage_cam_on
         vx.stage_cam_on = false
+        if was_on then
+            cam_block_grace = 0.25
+        end
         if cam_h ~= nil then
             local c = cam_h
             cam_h = nil
@@ -250,8 +285,15 @@ return function(vx, E)
         end
 
         if not vx.stage_cam_on or cam_h == nil then
+            if cam_block_grace > 0.0 then
+                cam_block_grace = math.max(0.0, cam_block_grace - dt)
+                suppress_freecam_game_inputs()
+            end
             return
         end
+
+        -- Block gameplay actions every tick while Freecam is active (Pause Menu & Freecam hardware inputs stay free)
+        suppress_freecam_game_inputs()
 
         local ok_e, ex = call("CAMERA::DOES_CAM_EXIST", "i32->b", cam_h)
         if not ok_e or not ex then
