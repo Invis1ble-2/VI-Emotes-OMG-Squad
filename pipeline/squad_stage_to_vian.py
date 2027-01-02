@@ -506,7 +506,7 @@ def render_stage_map(names, stage_xy, out_path, fps=30.0):
     print("Saved stage map:", out_path)
 
 
-def convert_member_to_vian_v4(motion, out_path, intro_frames, total_seconds, loop_blend_frames=18, shared_yaw_rad=None, exact_residual_xy=None):
+def convert_member_to_vian_v4(motion, out_path, intro_frames, total_seconds, loop_blend_frames=0, shared_yaw_rad=None, exact_residual_xy=None):
     """Convert one FlowHMR SMPL-H motion to finger-safe VI-Emotes v4 .vian with intro + seamless loop."""
     poses = motion["poses"]
     trans = motion["trans"]
@@ -754,7 +754,7 @@ def convert_member_to_vian_v4(motion, out_path, intro_frames, total_seconds, loo
     return fps, ls, os.path.getsize(out_path)
 
 
-def export_luau_stage_module(names, p_locked, role_order, out_luau_path, intro_s, loop_s, sample_hz=30.0, loop_blend_frames=180, min_sep_m=0.56, stances=None):
+def export_luau_stage_module(names, p_locked, role_order, out_luau_path, intro_s, loop_s, sample_hz=30.0, loop_blend_frames=0, min_sep_m=0.56, stances=None):
     """Export 5-role 2D stage choreography table for vi_emotes_stage.luau AND return exact
     resampled macro trajectories `macro_30hz` so `.vian` micro residuals satisfy:
         macro_30hz + vian_micro == p_locked_closed  (ZERO smoothing or clipping foot slide!).
@@ -806,9 +806,9 @@ def export_luau_stage_module(names, p_locked, role_order, out_luau_path, intro_s
     for k in range(K):
         xy_macro[k, :, 0] = fv.gauss_smooth_1d(xy_closed[k, :, 0], sigma=3.0)
         xy_macro[k, :, 1] = fv.gauss_smooth_1d(xy_closed[k, :, 1], sigma=3.0)
-        # Pin frame 0 and loop end/start so frame-0 anchors and loop seam match exactly
+        # Pin frame 0 (and loop end only when loop_blend_frames > 0)
         xy_macro[k, 0, :] = xy_closed[k, 0, :]
-        xy_macro[k, T - 1, :] = xy_macro[k, ls, :]
+        xy_macro[k, T - 1, :] = xy_macro[k, ls, :] if bn > 0 else xy_closed[k, T - 1, :]
 
     # Shift origin so Player (role_order[0]) starts at (0, 0) on frame 0
     origin = xy_macro[role_order[0], 0, :].copy()
