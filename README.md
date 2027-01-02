@@ -6,13 +6,14 @@
 
 5-person synchronized **NewJeans** group dance pack for **[VI-Emotes v2.0.1](https://github.com/skicarver522/VI-Emotes)** on **GTA VI (1.0.2.1 / VISE 0.9+)**.
 
-### Included Dances (Page 1, Slots 1–3)
+### Included Dances (Page 1, Slots 1–4)
 
 | Emote | Section | Duration |
 | :--- | :--- | :--- |
 | **NewJeans - OMG Squad (5P)** | Intro + Chorus 1 | `3.78s` intro + `30.24s` loop |
 | **NewJeans - Ditto Squad (5P)** | Pre-Chorus ("Ra-ta-ta-ta") + Chorus 1 | `30.45s` intro + `28.66s` loop |
 | **NewJeans - ETA Squad (5P)** | Pre-Chorus + Chorus 2 | `3.56s` intro + `28.44s` loop |
+| **NewJeans - Attention Squad (5P)** | Double Chorus | `36.57s` seamless loop |
 
 - **Full 5-member choreography** with real stage formation swaps (Player + Jason + 3 nearby NPCs within 15 m).
 - **Lossless audio** with seamless beat-matched chorus loops.
@@ -20,30 +21,29 @@
 
 ---
 
-## Requirements
+## Easiest Install (Windows — No Python Required!)
 
-- **GTA VI (`1.0.2.1`)** + **VISE `0.9+`**
-- **[VI-Emotes `v2.0.1`](https://github.com/skicarver522/VI-Emotes/releases)** installed
-- Python 3.8+ (for the 1-click installer)
+1. Download this repository (click **Code → Download ZIP** and extract, or `git clone`).
+2. **Double-click `Install.bat`** to open the built-in graphical installer (`中文 / EN` toggle included):
+   - Auto-detects your VISE / runner folder (e.g. `VODKA` root or `CoinTosser\bin`).
+   - Checks **GTA VI process**, **VISE runtime**, and **VI-Emotes v2.0.1** automatically.
+   - Missing prerequisites? Click **Download & Run VISE** or **Download VI-Emotes** (or pick a local ZIP) right inside the installer.
+   - Check the dances you want and click **Install / Update Selected** — backs up modified scripts as `.omg_squad.bak` and supports **1-click Uninstall & Restore**.
 
----
-
-## Install
+### CLI Install (Optional, Python 3.8+)
 
 ```bash
-git clone https://github.com/Invis1ble-2/VI-Emotes-OMG-Squad.git
-cd VI-Emotes-OMG-Squad
 python install.py "D:\path\to\your\VISE_root"
+# Uninstall & restore backups:
+python install.py "D:\path\to\your\VISE_root" --uninstall
 ```
-
-*(The installer automatically backs up modified files as `.omg_squad.bak`.)*
 
 ---
 
 ## In-Game Controls
 
 1. Open the Emote Wheel (**`B`** on keyboard / **`D-Pad Left + R3`** on controller) with NPCs (and Jason) within 15 m.
-2. Pick **`OMG Squad (5P)`**, **`Ditto Squad (5P)`**, or **`ETA Squad (5P)`** on Page 1.
+2. Pick **`OMG Squad (5P)`**, **`Ditto Squad (5P)`**, **`ETA Squad (5P)`**, or **`Attention Squad (5P)`** on Page 1.
 3. **Stage Fix-Cam / Freecam** (toggle anytime while dancing):
 
 | Action | Keyboard | Controller |

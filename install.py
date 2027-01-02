@@ -1,15 +1,11 @@
-"""Non-destructive 1-click installer for VI-Emotes-OMG-Squad (NewJeans 5P Squad Pack: OMG, Ditto, ETA).
+"""Non-destructive 1-click CLI installer for VI-Emotes-OMG-Squad (NewJeans 5P Squad Pack: OMG, Ditto, ETA, Attention).
+
+Note: Windows users can simply double-click `Install.bat` for the zero-dependency GUI installer
+(includes automatic prerequisite check, 1-click VISE & VI-Emotes v2.0.1 install, and uninstall/restore).
 
 Usage:
     python install.py "D:\\path\\to\\VISE_root_or_bin"
-
-What it does:
-  1. Copies all 5P squad .vian clips (OMG, Ditto, ETA), lossless intro/loop WAV audio, icons,
-     stage trajectory tables, and `vi_emotes_stage.luau` (5P choreography + Stage Fix-Cam / Freecam).
-  2. Creates `.bak` backups and applies minimal idempotent hooks to:
-       - `scripts/lib/vi_emotes_queue.luau`  (+1 line: `require("vi_emotes_stage")(vx, E)`)
-       - `scripts/vi_emotes.luau`            (+85 bytes total; verifies <= 256 KiB VISE limit)
-       - `scripts/lib/vi_emotes_rdr.luau`    (registers OMG, Ditto, and ETA 5P emotes at Page 1)
+    python install.py "D:\\path\\to\\VISE_root_or_bin" --uninstall
 """
 import argparse
 import os
@@ -43,6 +39,14 @@ RDR_ENTRIES = [
         { clip = "eta_b_m0", x = -1.068, y = 0.519, yaw = 0.0 },
         { clip = "eta_b_m1", x = -1.668, y = 1.222, yaw = 0.0 },
         { clip = "eta_b_m2", x = -0.608, y = 1.574, yaw = 0.0 },
+      } },"""),
+    ("attn_b_m0", """    -- 5-member NewJeans Attention Double Chorus full squad choreography (Player=Haerin, Role1/Jason=Minji, +3 NPCs)
+    { id = "attn_b_m0", label = "NewJeans - Attention Squad (5P)", intro_s = 0.000, loop_s = 36.571, loops = true, move = false, move_speed = 0.000, forward_only = true, intro_wav = false, loop_wav = true, is_new = true,
+      group = { stage = "attn_b_stage", radius = 15.0,
+        { clip = "attn_b_m1", x = -1.272, y = -1.397, yaw = 0.0 },
+        { clip = "attn_b_m2", x = -0.613, y = -0.866, yaw = 0.0 },
+        { clip = "attn_b_m3", x = 0.752, y = -1.809, yaw = 0.0 },
+        { clip = "attn_b_m4", x = 1.242, y = -1.207, yaw = 0.0 },
       } },"""),
 ]
 
@@ -117,6 +121,10 @@ def patch_main(scripts_dir: str, dry_run: bool):
         changed = True
 
     encoded = raw.encode("utf-8")
+    if len(encoded) > 262144 and "\r\n" in raw:
+        raw = raw.replace("\r\n", "\n")
+        encoded = raw.encode("utf-8")
+        changed = True
     if len(encoded) > 262144:
         raise RuntimeError(f"vi_emotes.luau would exceed VISE's 256 KiB limit ({len(encoded)} B > 262144 B)!")
 
@@ -140,7 +148,7 @@ def patch_rdr(scripts_dir: str, dry_run: bool, keep_menu_cap: bool):
 
     to_add = [(eid, block) for eid, block in RDR_ENTRIES if f'id = "{eid}"' not in raw]
     if not to_add:
-        print("  [skip] lib/vi_emotes_rdr.luau already contains all 3 NewJeans 5P emotes")
+        print("  [skip] lib/vi_emotes_rdr.luau already contains all 4 NewJeans 5P emotes")
         return
 
     joined = nl.join(block.replace("\n", nl) for _, block in to_add)
@@ -165,19 +173,47 @@ def patch_rdr(scripts_dir: str, dry_run: bool, keep_menu_cap: bool):
     print(f"  [patch] lib/vi_emotes_rdr.luau (added: {added_ids})")
 
 
+def uninstall(scripts_dir: str, dry_run: bool):
+    for rel in ("vi_emotes.luau", os.path.join("lib", "vi_emotes_queue.luau"), os.path.join("lib", "vi_emotes_rdr.luau")):
+        dst = os.path.join(scripts_dir, rel)
+        bak = dst + ".omg_squad.bak"
+        if os.path.isfile(bak):
+            if not dry_run:
+                shutil.copy2(bak, dst)
+                os.remove(bak)
+            print(f"  [restore] {rel} from .omg_squad.bak")
+    for cur, _, files in os.walk(MOD_SCRIPTS):
+        rel_dir = os.path.relpath(cur, MOD_SCRIPTS)
+        for fn in files:
+            dp = os.path.join(scripts_dir, rel_dir, fn) if rel_dir != "." else os.path.join(scripts_dir, fn)
+            if os.path.isfile(dp):
+                if not dry_run:
+                    os.remove(dp)
+                print(f"  [remove] {os.path.relpath(dp, scripts_dir)}")
+
+
 def main():
-    ap = argparse.ArgumentParser(description="Install NewJeans 5P Squad emotes (OMG, Ditto, ETA) into a VI-Emotes v2.0.1 VISE directory.")
+    ap = argparse.ArgumentParser(description="Install NewJeans 5P Squad emotes (OMG, Ditto, ETA, Attention) into a VI-Emotes v2.0.1 VISE directory.")
     ap.add_argument("vise_root", help="Path to your VISE root directory (the folder containing `scripts/` and `plugins/`)")
     ap.add_argument("--dry-run", action="store_true", help="Verify compatibility without modifying files")
     ap.add_argument("--no-trim-menu", action="store_true", help="Do not comment out trailing legacy emotes for the 157-emote Insert menu cap")
+    ap.add_argument("--uninstall", action="store_true", help="Restore .omg_squad.bak backups and remove installed squad files")
     args = ap.parse_args()
 
     scripts_dir = os.path.join(args.vise_root, "scripts")
     if not os.path.isdir(scripts_dir):
-        if os.path.basename(args.vise_root.rstrip("\\/")).lower() == "scripts":
+        if os.path.isdir(os.path.join(args.vise_root, "bin", "scripts")):
+            scripts_dir = os.path.join(args.vise_root, "bin", "scripts")
+        elif os.path.basename(args.vise_root.rstrip("\\/")).lower() == "scripts":
             scripts_dir = args.vise_root
         else:
             sys.exit(f"Error: could not find `scripts/` inside {args.vise_root}")
+
+    if args.uninstall:
+        print(f"Uninstalling VI-Emotes NewJeans 5P Squad Pack from: {scripts_dir}" + (" (DRY RUN)" if args.dry_run else ""))
+        uninstall(scripts_dir, dry_run=args.dry_run)
+        print("\nDone! Restored original VI-Emotes scripts.")
+        return
 
     print(f"Installing VI-Emotes NewJeans 5P Squad Pack into: {scripts_dir}" + (" (DRY RUN)" if args.dry_run else ""))
     n = copy_tree(MOD_SCRIPTS, scripts_dir, dry_run=args.dry_run)
@@ -185,7 +221,7 @@ def main():
     patch_main(scripts_dir, dry_run=args.dry_run)
     patch_rdr(scripts_dir, dry_run=args.dry_run, keep_menu_cap=not args.no_trim_menu)
     print(f"\nDone! Installed {n} asset files and patched VI-Emotes hooks.")
-    print("In GTA VI: open the Emote Wheel (B / D-Pad Left + R3) -> Page 1: OMG / Ditto / ETA Squad (5P).")
+    print("In GTA VI: open the Emote Wheel (B / D-Pad Left + R3) -> Page 1: OMG / Ditto / ETA / Attention Squad (5P).")
     print("Press F7 (or D-Pad Right + R3) during any dance to toggle the Stage Fix-Cam / 6-DoF Freecam!")
 
 
