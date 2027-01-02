@@ -323,31 +323,14 @@ def solve_shared_stage_xy(tracks, motions, min_sep_m=0.52, stage_scale=1.0):
         tr_vi = np.einsum("ab,tb->ta", R_align_full, m["trans"][:T])
         pk, st_k = solve_foot_locked_xy(m["poses"][:T], tr_vi, m["foot_contacts"], R_align_full, lock_strength=0.96)
         pk *= float(stage_scale)
-        # Anchor frame-0 position directly to the calibrated 2D shared-stage formation!
-        pk = pk - pk[0:1] + stage_xy[k, 0:1]
 
-        # Contact-gated low-frequency formation anchor:
-        # Keeps all 5 dancers locked to the calibrated 2D studio formation (preventing multi-meter
-        # integration drift that causes mid-song overlaps) while routing 85%+ of corrections into
-        # swing/step frames so planted feet stay grounded.
+        # Complementary Filter: LP(stage_2d) + HP(pk)  [crossover sigma=30 frames ~ 1.0s]
+        # - Low-frequency (>1s): tracks the calibrated 2D studio MV formation with ZERO cumulative drift
+        #   (prevents multi-meter formation scrambling where dancers swap front/back or drift off C-pos).
+        # - High-frequency (<1s): preserves exact FK stance-foot-locked micro-steps and groove!
         diff = stage_xy[k] - pk
-        drift_target = np.column_stack([
-            fv.gauss_smooth_1d(diff[:, 0], sigma=55.0),
-            fv.gauss_smooth_1d(diff[:, 1], sigma=55.0),
-        ])
-        d_drift = np.diff(drift_target, axis=0)
-        w_free = np.clip(1.0 - 0.85 * st_k, 0.12, 1.0)
-        win = 90
-        w_norm = np.ones_like(w_free)
-        for s0 in range(0, len(w_free), win):
-            s1 = min(len(w_free), s0 + win)
-            mean_w = float(np.mean(w_free[s0:s1]))
-            w_norm[s0:s1] = w_free[s0:s1] / max(mean_w, 0.25)
-        max_step = np.where(st_k > 0.70, 0.005, 0.015)[:, None]
-        d_drift_gated = np.clip(d_drift * w_norm[:, None], -max_step, max_step)
-        drift_applied = np.zeros((T, 2), dtype=np.float64)
-        drift_applied[1:] = np.cumsum(d_drift_gated, axis=0)
-        p_locked[k] = pk + drift_applied
+        p_locked[k, :, 0] = pk[:, 0] + fv.gauss_smooth_1d(diff[:, 0], sigma=30.0)
+        p_locked[k, :, 1] = pk[:, 1] + fv.gauss_smooth_1d(diff[:, 1], sigma=30.0)
         stances[k] = st_k
 
     # Predictive smooth zero-overlap collision guard:
@@ -893,7 +876,7 @@ def main():
     ap.add_argument("--partner1-member", type=int, default=2, help="Member index (0..4) for Role 1 / Jason (default 2=Hanni)")
     ap.add_argument("--intro-s", type=float, default=DEFAULT_INTRO_S)
     ap.add_argument("--loop-s", type=float, default=DEFAULT_LOOP_S)
-    ap.add_argument("--min-sep", type=float, default=0.58, help="Min horizontal separation (m) to prevent NPC clipping")
+    ap.add_argument("--min-sep", type=float, default=0.56, help="Min horizontal separation (m) to prevent NPC clipping")
     ap.add_argument("--stage-scale", type=float, default=1.0, help="Global stage formation spacing multiplier")
     ap.add_argument("--install-bin", default=None, help="Optional CoinTosser bin dir (e.g. D:\\hustler\\CoinTosser-v2.1\\bin) to copy poses/audio/stage")
     args = ap.parse_args()
